@@ -30,3 +30,37 @@ def test_entries_carry_id_job_and_attack_speed():
     g = gear_with(top=5, bottom=6)
     bow = [s for s in g["slots"] if s["slot"] == "Weapon"][0]["now"][0]
     assert (bow["id"], bow["job"], bow["speed_n"]) == (1452004, "Bowman", 6)
+
+
+def earrings(guide, market=None, level=38):
+    """Gear's earring picks at a level, with Club FM's item guide and Free Market sales counts."""
+    g = object.__new__(gamedata.GameData)
+    g.equips = [{"id": 1032000 + i, "name": n, "sub_category": "Earring", "req_job_label": "All",
+                 "stats": {"reqLevel": 35, "incMDD": 30 - i}} for i, n in enumerate(["Lightning Earrings", "Blue Moon", "Pansy Earrings", "Cat's Eye"])]
+    g.market = SimpleNamespace(items=market or {}, cozy=SimpleNamespace(get=lambda n: None))
+    g.item_guide = guide
+    slot = [s for s in g.gear("Hunter", level)["slots"] if s["slot"] == "Earring"]
+    return [x["name"] for x in slot[0]["now"] + slot[0]["soon"]] if slot else []
+
+
+GUIDE = {"Blue Moon": {"d": [["Wild Kargo", 62, None, 0, "", 0, 51]]},      # only far above you
+         "Cat's Eye": {"d": [["Ligator", 32, None, 0, "", 0, 9]]}}
+
+
+def test_gear_leaves_out_items_not_in_the_game():
+    # Lightning Earrings: in the game files, but no drop, shop, craft, quest or sale anywhere
+    assert "Lightning Earrings" not in earrings(GUIDE)
+
+
+def test_gear_leaves_out_drops_far_above_your_level():
+    assert "Blue Moon" not in earrings(GUIDE, level=38) and "Cat's Eye" in earrings(GUIDE, level=38)
+    assert "Blue Moon" in earrings(GUIDE, level=50)          # Lv 62 is within reach from 50
+
+
+def test_gear_keeps_what_sells_on_the_free_market():
+    sells = {"Pansy Earrings": {"p": 9000, "p25": 8000, "st": 0.9, "sold": 3379}}
+    assert "Pansy Earrings" in earrings(GUIDE, sells) and "Pansy Earrings" not in earrings(GUIDE)
+
+
+def test_gear_without_the_item_guide_keeps_everything():
+    assert "Lightning Earrings" in earrings({})

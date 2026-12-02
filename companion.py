@@ -457,6 +457,8 @@ def make_handler(data, state, cfg):
                                            "reports": state["reports"].status() if state.get("reports") else {"setup": False}})
                 if url.path == "/api/maps":
                     return self.send(200, data.find_maps(q.get("q", "")))
+                if url.path == "/api/npcs":          # Go to's search: people, and the map they stand on
+                    return self.send(200, data.find_npcs(q.get("q", "")))
                 if url.path == "/api/mobs":          # Train's monster search
                     return self.send(200, data.find_mobs(q.get("q", ""), level=int(prof.get("level") or 1)))
                 if url.path == "/api/hunt":          # where a monster lives, nearest to the map you're on first

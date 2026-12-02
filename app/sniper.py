@@ -114,6 +114,17 @@ def current_step(chain_ids, done):
     return next((q for q in chain_ids if q not in done), None)
 
 
+def seen_in_progress(active, done, quests):
+    """The game shows these quests going now (its In Progress tab, or a daily / weekly quest in the
+    Quest Helper): they join your quests in progress and leave the done ones, so a weekly quest taken
+    again, or one a misread put in Done, is In progress again. quests: [{"name", "id"}]. Returns the
+    new (active, done)."""
+    ids = {str(q["id"]) for q in quests}
+    have = {str(a.get("id")) for a in active}
+    new = list({str(q["id"]): q for q in quests if str(q["id"]) not in have}.values())   # each once
+    return active + new, sorted(d for d in map(str, done) if d not in ids)
+
+
 def line_step(chain_ids, done, active):
     """The quest a line seen In Progress adds to your quests: none when one of its quests is already
     going (a line can be a set of quests to choose from, like the six Omok sets), else its step."""
@@ -1419,12 +1430,13 @@ class App:
                 put("quests_active", [a for a in prof.get("quests_active", []) if str(a.get("id")) not in ids])
             elif ids and qw["tab"] == "in_progress":
                 # added to what's known: the window shows one page of the list, and a quest scrolled
-                # out of sight is still in progress. Finished ones leave through quests_done
-                have = {(a.get("id"), a.get("name")) for a in prof.get("quests_active", [])}
-                new = [{"name": q["quest"], "id": q["id"]} for q in qw["quests"]]
-                new = [a for a in new if (a["id"], a["name"]) not in have]
-                if new:
-                    put("quests_active", prof.get("quests_active", []) + new)
+                # out of sight is still in progress. Finished ones leave through quests_done. What the
+                # game shows going now also leaves Done (a weekly quest taken again, an old misread)
+                active, done_ids = seen_in_progress(prof.get("quests_active", []), prof.get("quests_done", []),
+                                                    [{"name": q["quest"], "id": q["id"]} for q in qw["quests"]])
+                put("quests_active", active)
+                if set(done_ids) != set(map(str, prof.get("quests_done", []))):
+                    put("quests_done", done_ids)
             if lines:
                 # a quest line In Progress: its step joins your quests, unless one of its quests is
                 # already going (once three reads in a row agree, like any quest seen there)
@@ -1442,10 +1454,16 @@ class App:
         helper_seen = seen.get("helper") is not None
         sure = self.agree.update("helper", [str(q["id"]) for q in (seen.get("helper") or {}).get("quests", [])
                                             if q.get("id")]) if helper_seen else set()
+        repeats = lambda i: bool((self.data.quest(i) or {}).get("is_daily") or (self.data.quest(i) or {}).get("is_weekly"))
+        # a daily / weekly quest you finished before and are tracking again is in progress again
         tracked = [{"name": q["quest"], "id": str(q["id"])} for q in (seen.get("helper") or {}).get("quests", [])
-                   if q.get("id") and str(q["id"]) in sure and str(q["id"]) not in known]
+                   if q.get("id") and str(q["id"]) in sure and (str(q["id"]) not in known
+                                                                or (str(q["id"]) in done and repeats(q["id"])))]
         if tracked:
-            put("quests_active", prof.get("quests_active", []) + tracked)
+            active, done_ids = seen_in_progress(prof.get("quests_active", []), prof.get("quests_done", []), tracked)
+            put("quests_active", active)
+            if set(done_ids) != done:
+                put("quests_done", done_ids)
         if (qc := seen.get("quest_complete")):
             # "Quest Complete!": the notice cuts long names, so prefer a quest you have in progress
             cut = qc["text"].lower()

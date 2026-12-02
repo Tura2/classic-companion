@@ -152,6 +152,10 @@ TAXI_TOWNS = (10000000, 10001000, 10002000, 10003000, 10004000)
 PORTAL_COST = 400
 RIDE_COST = 4000
 CLIMB = 2
+# Gear only suggests what you can get: sold this many times on the Free Market, or dropped by a
+# monster at most this many levels above you (Blue Moon earrings drop from Lv 62 Wild Kargos only)
+FM_BUYABLE = 30
+DROP_REACH = 15
 
 
 def compose_frames(frames):
@@ -319,7 +323,7 @@ class Market:
             trend = (h[-1][1] - h[0][1]) / h[0][1] if len(h) >= 4 and h[0][1] else 0.0
             self.items[it["n"]] = {
                 "p": it["p"], "p25": it["p25"], "p75": it.get("p75") or it["p"], "k": it.get("k", ""),
-                "st": it.get("st") or 0, "trend": trend, "vol": h[-1][2] if h else 0, "asks": it.get("asks") or 0,
+                "st": it.get("st") or 0, "sold": it.get("sold") or 0, "trend": trend, "vol": h[-1][2] if h else 0, "asks": it.get("asks") or 0,
             }
         self.names = sorted(set(self.items) | set(NPC_PRICES))
 
@@ -442,10 +446,12 @@ class GameData:
         self.scroll_rates = {s["name"]: s["success_rate"] for s in items.get("scrolls", [])
                              if s.get("name") and s.get("success_rate") is not None}
         try:            # optional: without it, the map you're on shows its monsters and no drops
-            self.drops_by_mob = load_drops(fetch_json(CLUBFM, "clubfm_itemguide.json", age))
+            guide = fetch_json(CLUBFM, "clubfm_itemguide.json", age)
+            self.drops_by_mob = load_drops(guide)
+            self.item_guide = guide.get("items") or {}     # how each item is got in Classic: Gear's filter
         except (Exception, SystemExit) as e:
             applog.problem("drops", "Monster drop lists couldn't load. The rest works.", exc=e)
-            self.drops_by_mob = {}
+            self.drops_by_mob, self.item_guide = {}, {}
         self.skills = fetch_json(OSMS + "current/skills.json", "skills.json", age)
         maps = fetch_json(OSMS + "current/maps.json", "maps.json", age)
         portals = fetch_json(OSMS + "current/portals.json", "portals.json", age)
@@ -462,6 +468,7 @@ class GameData:
                 best = self.graph.setdefault(mid, {}).get(dest)
                 if best is None or (p.get("type") == 2 and best.get("type") != 2):
                     self.graph[mid][dest] = p
+        self.add_scripted_portals()
         self.add_npc_rides()
         self.add_taxis()
         quests = fetch_json(OSMS + "current/quests.json", "quests.json", age)
@@ -581,6 +588,21 @@ class GameData:
                     todo.append(v)
         self._hops = (start, dist)
         return dist
+
+    def reachable(self):
+        """Every map a route can get to from a town, by portal, ride or script door (cached). Party
+        quest stages, event maps and ticket-only areas (Line 3) aren't in it."""
+        if getattr(self, "_reach", None) is None:
+            seeds = [i for i, m in self.maps.items() if m.get("is_town") and m.get("region") != "Event"]
+            seeds += [i for i in TAXI_TOWNS if i in self.maps]
+            seen, todo = set(seeds), list(seeds)
+            while todo:
+                for b in self.graph.get(todo.pop(), {}):
+                    if b not in seen:
+                        seen.add(b)
+                        todo.append(b)
+            self._reach = seen
+        return self._reach
 
     def hunt_spot(self, mob_id, start=None):
         """Where to hunt a monster: {"map", "name", "count", "hops"}. Of the maps with at least half
@@ -704,6 +726,9 @@ class GameData:
     # ---- where to train
     def train(self, level, acc=None, on_island=False, limit=12):
         maps = {}
+        # only maps a route gets to (not Primrose Hill's party quest or Pig Town); without a map
+        # graph nothing can be told, so every map stays
+        reach = self.reachable() if self.graph else None
         for m in self.monsters:
             lv, hp, exp = m.get("level") or 0, m.get("hp") or 0, m.get("exp") or 0
             if not m.get("maps") or hp <= 0 or exp <= 0 or not (level - 6 <= lv <= level + 4):
@@ -717,6 +742,8 @@ class GameData:
             for mp in m["maps"]:
                 if (self.maps.get(mp["id"], {}).get("region") == "Maple Island") != on_island:
                     continue   # the boat off Maple Island is one-way
+                if reach is not None and mp["id"] not in reach:
+                    continue
                 e = maps.setdefault(mp["id"], {"id": mp["id"], "name": mp["name"], "mobs": [], "exp": 0, "hp": 0, "count": 0})
                 c = mp.get("count") or 0
                 e["mobs"].append({**mob, "count": c})
@@ -741,6 +768,25 @@ class GameData:
         return out[:limit]
 
     # ---- what to wear
+    def gear_source(self, name, level):
+        """How someone at this level can get an equip: "fm" (it sells on the Free Market), "shop",
+        "craft", "quest" (a reward) or "drop" (from a monster at most DROP_REACH levels above). None
+        when none of those: in the game files but not in Classic (Lightning Earrings), or only from
+        monsters far above you."""
+        if (self.market.items.get(name) or {}).get("sold", 0) >= FM_BUYABLE:
+            return "fm"
+        g = self.item_guide.get(name) or {}
+        if g.get("s"):
+            return "shop"
+        if g.get("c"):
+            return "craft"
+        if any(len(r) > 2 and r[2] == "reward" for r in g.get("g") or []):
+            return "quest"
+        levels = [r[1] for r in g.get("d") or [] if len(r) > 1 and isinstance(r[1], (int, float))]
+        if levels and min(levels) <= level + DROP_REACH:
+            return "drop"
+        return None
+
     def gear(self, job, level, per_slot=4):
         fam, weapons, _ = JOBS.get(job, JOBS["Beginner"])
         label, main, sub = FAMILIES.get(fam, (None, "STR", "DEX"))
@@ -753,6 +799,8 @@ class GameData:
             name = it.get("name", "")
             if "Wizet" in name or name.startswith("GM ") or it.get("weapon_type") == "Cash Weapon":
                 continue   # staff/event items nobody can get
+            if getattr(self, "item_guide", None) and self.gear_source(name, level) is None:
+                continue   # not in Classic (only in the game files), or only from monsters far above you
             jobs = it.get("req_job_label", "All")
             if jobs != "All" and (label is None or label not in jobs.split("/")):
                 continue
@@ -919,6 +967,21 @@ class GameData:
         hits = process.extract(q, list(self.map_labels), scorer=fuzz.WRatio, limit=limit, score_cutoff=60)
         return [self.map_info(self.map_labels[h[0]]) for h in hits]
 
+    def find_npcs(self, q, limit=6):
+        """People by name for Go to's search: [{**map_info, "npc_id", "npc", "x", "y"}], best match
+        first. Only ones standing where a route can get to (not an event map's copy)."""
+        from rapidfuzz import fuzz, process
+        q = (q or "").strip()
+        if len(q) < 2:
+            return []
+        reach = self.reachable() if self.graph else None
+        out = []
+        for name, _score, _ in process.extract(q, list(self.npc_ids), scorer=fuzz.WRatio, limit=limit * 3, score_cutoff=70):
+            place = self.npc_place(self.npc_ids[name])
+            if place and (reach is None or place["id"] in reach):
+                out.append({**place, "npc_id": self.npc_ids[name], "npc": name})
+        return out[:limit]
+
     def match_map_name(self, text, prefer=()):
         """Match OCR text from the in-game minimap title to a map id: the route's maps first."""
         pool = {self.maps[i]["name"]: i for i in prefer if i in self.maps}
@@ -1025,6 +1088,23 @@ class GameData:
             arrow = "↓"
         return {"side": side, "height": height, "arrow": arrow,
                 "text": side + (", " + height if height else "")}
+
+    def add_scripted_portals(self):
+        """Edges for script portals (type 8) whose target the game data leaves blank (999999999):
+        they lead to the map whose way back names them as its partner. The doors into Forgotten
+        Hollow (the Tree Tunnel's down00, Sleepy Dungeon V's down00) are such portals; without
+        this, no route gets in. Other blank portals (type 1, like st00) are landing spots: skipped."""
+        for a, ps in self.portals.items():
+            for p in ps:
+                if p.get("type") != 8 or int(p.get("dest_map") or 0) in self.maps or "x" not in p:
+                    continue
+                for b, qs in self.portals.items():
+                    if b == a or b not in self.maps or b in self.graph.get(a, {}):
+                        continue
+                    q = next((q for q in qs if int(q.get("dest_map") or 0) == a
+                              and q.get("dest_portal") == p.get("name")), None)
+                    if q is not None:
+                        self.graph.setdefault(a, {})[b] = {**p, "dest_map": str(b), "dest_portal": q.get("name")}
 
     def add_npc_rides(self):
         """Edges for NPC_RIDES, where the NPC stands: a step through one is "talk to them"."""
