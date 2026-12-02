@@ -61,3 +61,27 @@ def test_hunt_without_a_current_map_busiest_first():
 
 def test_hunt_unknown_monster():
     assert bare().hunt("Nope", HENESYS) is None
+
+
+def trainable():
+    g = bare()
+    for m in g.monsters:
+        for x in m["maps"]:
+            x.setdefault("name", g.maps[x["id"]]["name"])        # Train names each spawn's map
+    g.maps[ISLAND]["region"] = "Victoria Island"            # here: a Victoria map no route reaches
+    return g
+
+
+def test_train_leaves_out_maps_no_route_reaches():
+    # Primrose Hill (the Moon Bunny party quest) and Pig Town have plenty of monsters, but no
+    # portal or ride gets you there: Train must not send you to them
+    g = trainable()
+    g.maps[HENESYS]["is_town"] = True
+    picks = [m["id"] for m in g.train(24)]
+    assert ANT2 in picks and ISLAND not in picks
+
+
+def test_train_without_a_map_graph_keeps_every_map():
+    g = trainable()
+    g.graph = {}
+    assert ISLAND in [m["id"] for m in g.train(24)]

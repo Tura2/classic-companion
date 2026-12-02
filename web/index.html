@@ -193,8 +193,14 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none}
 .md .master{display:grid;gap:3px;align-content:start;overflow:auto;background:var(--win);border:1px solid var(--rim);border-radius:8px;padding:6px;box-shadow:inset 0 0 0 1px var(--strip),0 2px 0 var(--shadow)}
 .md .detail{overflow:auto;border-radius:8px;min-width:0}
 .md .detail > .win{overflow:clip}     /* hidden would make the window the scroller and stop .qact sticking */
+.md .detail.tall > .win{min-height:100%}
+.md .detail.fill{overflow:hidden;display:flex;flex-direction:column}
+.md .detail.fill > .win{flex:1;min-height:0;display:flex;flex-direction:column}
+.md .detail.fill > .win > .body{flex:1;min-height:0;display:flex;flex-direction:column}
+.md .detail.fill .mapwrap{flex:1;min-height:150px;display:flex;flex-direction:column}
+.md .detail.fill .mapwrap .mapview{flex:1;height:auto;min-height:150px;margin-top:0}
 .qact{position:sticky;bottom:0;z-index:2;margin:14px -14px -12px;padding:10px 14px;background:var(--strip);border-top:1px solid var(--rim-soft)}
-.md .master > *{min-width:0}
+.md .master > *,.md .master .plist > *{min-width:0}
 .md .master.paged{display:flex;flex-direction:column;overflow:hidden}
 .md .master.paged > .plist{flex:1;min-height:0;display:grid;gap:3px;align-content:start;overflow:hidden}
 .md .master{overflow-x:hidden}
@@ -1145,6 +1151,7 @@ function reportsCard(r, on){
 /* ---- Now: Grind | This session over This map; in a town, the town's map beside the last session ---- */
 let hereCache = {id: null, at: 0, data: null};
 const dropPage = {};      // map id -> the page of drops you were on
+let lootPage = 0;         // the page of the session's loot you're on: Now redraws on every kill and pickup
 async function loadHere(){
   const id = state.current && state.current.id;
   if (!id) return null;
@@ -1560,7 +1567,8 @@ function wireNow(gr, h){
   const lg = $("#lgrid");
   if (lg && gr && gr.session){
     const items = lootItems(gr.session);
-    lg.addEventListener("paged", () => wireTips(lg, "[data-lk]", items, e => +e.dataset.lk));
+    lg.dataset.page = lootPage;
+    lg.addEventListener("paged", () => { lootPage = +lg.dataset.page; wireTips(lg, "[data-lk]", items, e => +e.dataset.lk); });
     // as many tiles as fit: the grid's real column count (auto-fill), times the rows that fit
     pageFit(lg, items, lootTile, $("#lpager"), Math.max(1, getComputedStyle(lg).gridTemplateColumns.split(" ").length));
   }
@@ -1657,7 +1665,7 @@ async function renderTrain(){
       <td><b>${pretty(x.name)}</b>${x.weak.length ? `<small>weak to ${esc(x.weak.join(", "))}</small>` : ""}</td>
       <td>${x.level}</td><td>${fmt(x.hp)}</td><td>${fmt(x.exp)}</td><td>${x.need_acc}</td><td><b>×${x.count}</b></td></tr>`).join("");
   const short = m && p.acc && !m.hittable;
-  const detail = hunt ? huntWin(hunt) : win(pretty(m.name), `<div class="body">${m.render ? `<div style="margin:-10px 0 12px">${mapBox(m.id, m.render, m.name, null)}</div>` : ""}
+  const detail = hunt ? huntWin(hunt) : win(pretty(m.name), `<div class="body">${m.render ? `<div class="mapwrap" style="margin:-10px 0 12px">${mapBox(m.id, m.render, m.name, null)}</div>` : ""}
       <ul class="chips" style="margin:0"><li>${fmt(m.count)} monsters</li><li>${fmt(m.exp)} EXP per full clear</li>
         <li class="good">${(m.eff * 100).toFixed(1)} EXP per 100 HP</li>
         ${mine[m.id] ? `<li class="good">Your real EXP/hr here: ${perHr(mine[m.id])}</li>` : ""}
@@ -1666,7 +1674,7 @@ async function renderTrain(){
       <div class="btns" style="margin:12px 0 0"><button class="btn primary" id="go">Take me there</button></div>
     </div>`, esc(m.street || ""));
   $("#view").innerHTML = note + `<div class="md"><div class="master paged" role="tablist" aria-label="Training maps">${mobFind}
-      <div class="plist" id="tlist" data-page="${trainPage}"></div><div class="pager" id="tpager"></div></div><div class="detail">${detail}</div></div>`;
+      <div class="plist" id="tlist" data-page="${trainPage}"></div><div class="pager" id="tpager"></div></div><div class="detail ${hunt ? "tall" : "fill"}">${detail}</div></div>`;
   const tl = $("#tlist");
   tl.addEventListener("click", e => { const b = e.target.closest(".vtab[data-i]"); if (b){ trainPick = +b.dataset.i; huntName = null; renderTrain(); } });
   tl.addEventListener("paged", () => { trainPage = +tl.dataset.page; });
@@ -1692,18 +1700,23 @@ function switchTab(t){
   render();
 }
 
-function searchBox(id, label){
+function searchBox(id, label, hint = "Type a map name"){
   return `<div class="searchbox"><label class="sub" for="${id}">${label}</label>
-    <input id="${id}" type="search" placeholder="Type a map name" autocomplete="off"><div class="results" id="${id}-r"></div></div>`;
+    <input id="${id}" type="search" placeholder="${esc(hint)}" autocomplete="off"><div class="results" id="${id}-r"></div></div>`;
 }
-function wireSearch(id, onPick){
+// onNpc: people too (Go to's search), each with the map they stand on; picking one routes to them
+function wireSearch(id, onPick, onNpc){
   let t = null;
   $("#" + id).addEventListener("input", e => {
     clearTimeout(t);
     t = setTimeout(async () => {
-      const res = await api("/api/maps?q=" + encodeURIComponent(e.target.value));
-      $("#" + id + "-r").innerHTML = res.map(m => `<button data-id="${m.id}">${pretty(m.name)} <span class="sub">${esc(m.street)}</span></button>`).join("");
-      $("#" + id + "-r").querySelectorAll("button").forEach(b => b.addEventListener("click", () => onPick(+b.dataset.id, b.textContent)));
+      const q = encodeURIComponent(e.target.value);
+      const [res, people] = await Promise.all([api("/api/maps?q=" + q), onNpc ? api("/api/npcs?q=" + q).catch(() => []) : []]);
+      const box = $("#" + id + "-r");
+      box.innerHTML = res.map(m => `<button data-id="${m.id}">${pretty(m.name)} <span class="sub">${esc(m.street)}</span></button>`).join("")
+        + people.map((p, i) => `<button data-npc="${i}">${esc(p.npc)} <span class="sub">NPC · ${pretty(p.name)}</span></button>`).join("");
+      box.querySelectorAll("button[data-id]").forEach(b => b.addEventListener("click", () => onPick(+b.dataset.id, b.textContent)));
+      box.querySelectorAll("button[data-npc]").forEach(b => b.addEventListener("click", () => onNpc(people[+b.dataset.npc])));
     }, 250);
   });
 }
@@ -1902,7 +1915,7 @@ function whereTo(towns, train, mine, recent, short){
       ${recent.length ? `<div class="qh">Recent</div><div class="qchips">${recent.map(m => `<button class="qc" data-goid="${m.id}" data-name="${esc(m.name)}">${pretty(m.name)}</button>`).join("")}</div>` : ""}`;
   return `<section class="card win${short ? "" : " grow"}"><div class="title"><span>${itemIcon(GI.nav, 22)} Where to</span></div>
     <div class="body${short ? "" : " scrolly"}">${pendingTo ? `<p style="margin:0 0 8px">Going to <b>${pretty(pendingTo.name)}</b>. Set where you are first.</p>` : ""}
-      ${searchBox("dest", "Search")}${quick}${more}</div></section>`;
+      ${searchBox("dest", "Search a map or a person", "Type a map or an NPC name")}${quick}${more}</div></section>`;
 }
 async function renderNav(force){
   await loadState();
@@ -1948,7 +1961,8 @@ async function renderNav(force){
   $("#view").innerHTML = `<div class="go"><div class="colL">${left}</div>${right}</div>`;
   const wm = $("#wrongmap"); if (wm) wm.addEventListener("click", e => { e.preventDefault(); navWrong = !navWrong; renderNav(true); });
   if ($("#here")) wireSearch("here", async id => { navWrong = false; navNpc = null; await api("/api/here", {id}); if (pendingTo){ const t = pendingTo; pendingTo = null; await goTo(t.id, t.name, t.npc); } else renderNav(true); });
-  if ($("#dest")) wireSearch("dest", async (id, name) => { pendingTo = null; const r = await api("/api/nav", {to:id, from: cur}); if (r.error) alert(r.error); renderNav(true); });
+  if ($("#dest")) wireSearch("dest", async (id, name) => { pendingTo = null; const r = await api("/api/nav", {to:id, from: cur}); if (r.error) alert(r.error); renderNav(true); },
+    p => goTo(p.id, p.name, {id: p.npc_id, name: p.npc}));
   document.querySelectorAll("[data-goid]").forEach(b => b.addEventListener("click", () => goTo(+b.dataset.goid, b.dataset.name)));
   document.querySelectorAll("[data-npc]").forEach(b => b.addEventListener("click", () => { navNpc = navNpc === +b.dataset.npc ? null : +b.dataset.npc; renderNav(true); }));
   const sg = $("#stopguide"); if (sg) sg.addEventListener("click", async () => { await api("/api/guide", {stop:true}); renderNav(true); });
@@ -1964,6 +1978,7 @@ async function renderNav(force){
 
 // Quests: In progress / Can take / Locked (needs an earlier quest) / Done, the chosen quest in full
 let qTab = null, qPick = null;
+const qPage = {};       // the page of each Quests list you're on
 const QTABS = {active: "In progress", ready: "Can take", locked: "Locked", done: "Done"};
 const QHELP = {locked: "Need an earlier quest finished first"};
 function questDetail(q, h, kind){
@@ -2023,18 +2038,23 @@ async function renderQuests(){
   const empty = {active: "Nothing in progress that Companion knows of. Open the game’s Quest window (Q) on its In Progress tab, or track quests in the Quest Helper.",
     ready: "Nothing open at this level. Check back after leveling.", locked: "Nothing waiting on an earlier step.",
     done: "Nothing marked done yet. Open the game’s Quest window (Q) on its Completed tab and Companion marks them for you, or tap Done on a quest."}[qTab];
-  const rows = list.map(x => `<button class="vtab" role="tab" aria-selected="${q && x.id === q.id}" data-id="${esc(x.id)}">
+  const row = x => `<button class="vtab" role="tab" aria-selected="${q && x.id === q.id}" data-id="${esc(x.id)}">
       ${slot(x.npc_img, 36)}<span class="grow"><b>${pretty(x.name)}</b><small>${prog[x.id] ? "Counting in the Quest Helper" : `Level ${x.level}+, ${esc(x.region)}${x.job_quest ? ", job quest" : ""}`}</small></span>
-      <span class="score">${x.exp ? `${fmt(x.exp)}<small>EXP</small>` : ""}</span></button>`).join("");
+      <span class="score">${x.exp ? `${fmt(x.exp)}<small>EXP</small>` : ""}</span></button>`;
   const island = p.level < 16 || state.on_island ? `<label class="toggle" style="margin:0 2px 10px"><input type="checkbox" id="island" ${state.on_island ? "checked" : ""}>
       I’m still on Maple Island <span class="sub">(the boat to Victoria Island is one-way)</span></label>` : "";
   $("#view").innerHTML = `${island}<div class="filters" role="tablist" aria-label="Quests">${Object.entries(QTABS).map(([k, t]) =>
       `<button role="tab" data-q="${k}" aria-pressed="${k === qTab}"${QHELP[k] ? ` title="${QHELP[k]}"` : ""}>${t} ${lists[k].length}</button>`).join("")}</div>
-    <div class="md" style="margin-top:8px"><div class="master" role="tablist">${rows || `<p class="sub" style="padding:10px;margin:0">${empty}</p>`}
+    <div class="md" style="margin-top:8px"><div class="master paged" role="tablist">${list.length ? `<div class="plist" id="qlist" data-page="${qPage[qTab] || 0}"></div><div class="pager" id="qpager"></div>`
+        : `<p class="sub" style="padding:10px;margin:0">${empty}</p>`}
       ${unknown.length ? `<p class="sub" style="padding:8px;margin:0">Also in your quest log: ${unknown.map(pretty).join(", ")}</p>` : ""}</div>
-      <div class="detail">${q ? questDetail(q, prog[q.id], qTab) : ""}</div></div>`;
+      <div class="detail tall">${q ? questDetail(q, prog[q.id], qTab) : ""}</div></div>`;
   document.querySelectorAll("[data-q]").forEach(b => b.addEventListener("click", () => { qTab = b.dataset.q; qPick = null; renderQuests(); }));
-  document.querySelectorAll(".vtab[data-id]").forEach(b => b.addEventListener("click", () => { qPick = b.dataset.id; renderQuests(); }));
+  const ql = $("#qlist");
+  if (ql){
+    ql.addEventListener("click", e => { const b = e.target.closest(".vtab[data-id]"); if (b){ qPick = b.dataset.id; renderQuests(); } });
+    ql.addEventListener("paged", () => { qPage[qTab] = +ql.dataset.page; });
+  }
   const isl = $("#island");
   if (isl) isl.addEventListener("change", async () => { await api("/api/profile", {island:isl.checked}); await loadState(); renderQuests(); });
   document.querySelectorAll("[data-done]").forEach(b => b.addEventListener("click", async () => { await api("/api/quest_done", {id:b.dataset.done, done:true}); qPick = null; renderQuests(); }));
@@ -2049,6 +2069,7 @@ async function renderQuests(){
     goTo(+b.dataset.map, b.dataset.mapname, {id:+b.dataset.npc, name:b.dataset.npcname})));
   document.querySelectorAll("[data-hunt]").forEach(b => b.addEventListener("click", () => goTo(+b.dataset.hunt, b.dataset.name)));
   fitPanes();
+  if (ql) pageFit(ql, list, row, $("#qpager"));
 }
 
 // Gear: Classic's Equipment Inventory with the best item in each slot, the game's tooltip on hover
@@ -2405,7 +2426,10 @@ function fitPanes(){
   document.querySelectorAll(".md .master, .md .detail").forEach(el => {
     const h = innerWidth > 820 ? Math.max(260, innerHeight - el.getBoundingClientRect().top - scrollY - 16) + "px" : "";
     el.style.maxHeight = h;
-    if (el.classList.contains("paged")) el.style.height = h || "70vh";    // a paged list fills its pane: as many rows as fit
+    // a paged list fills its pane (as many rows as fit); a detail beside it is as tall (tall), or fits
+    // in it with no scrolling (fill: its map box takes what's left)
+    if (el.classList.contains("paged")) el.style.height = h || "70vh";
+    else if (el.classList.contains("tall") || el.classList.contains("fill")) el.style.height = h;
   });
 }
 addEventListener("resize", fitPanes);

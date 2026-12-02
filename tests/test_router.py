@@ -17,6 +17,7 @@ def bare(maps, portals, npcs=None):
             g.graph.setdefault(mid, {})[int(p["dest_map"])] = p
     g.renders = {}
     g.prefetch_maps = lambda ids: None
+    g.add_scripted_portals()
     g.add_npc_rides()
     g.add_taxis()
     return g
@@ -92,3 +93,25 @@ def test_real_data_rides_a_cab_far_and_walks_near(game_reader):
     assert len(walk) > 2 and not any(s.get("taxi") for s in walk) and walk[-1]["name"] == "Perion"
     near = data.route(H, data.match_map_name("Henesys Hunting Ground I"), taxi=True)
     assert not any(s.get("talk") for s in near)
+
+
+def test_a_scripted_door_leads_where_its_way_back_comes_from():
+    # The Tree Tunnel's down00 into Forgotten Hollow: a script portal (type 8) whose target the
+    # game data leaves blank (999999999); Forgotten Entrance III's way up names it as its partner.
+    tunnel, hollow = 10002071, 10006060
+    door = {"name": "down00", "x": 567, "y": 4114, "dest_map": "999999999", "dest_portal": "", "type": 8}
+    g = bare({A: {}, tunnel: {}, hollow: {}},
+             {A: [portal("in01", 0, 0, tunnel, "out00")],
+              tunnel: [portal("out00", 798, 3141, A, "in01"), door],
+              hollow: [{"name": "east00", "x": 4142, "y": 832, "dest_map": str(tunnel), "dest_portal": "down00", "type": 1}]})
+    steps = g.route(A, hollow)
+    assert [s["id"] for s in steps] == [A, tunnel, hollow]
+    assert steps[1]["portal"]["name"] == "down00" and (steps[1]["portal"]["x"], steps[1]["portal"]["y"]) == (567, 4114)
+
+
+def test_a_blank_landing_spot_is_not_a_door():
+    # st00 (type 1) is where you land, not a way out: naming it from another map links nothing
+    g = bare({A: {}, B: {}},
+             {A: [{"name": "st00", "x": 0, "y": 0, "dest_map": "999999999", "dest_portal": "", "type": 1}],
+              B: [portal("out00", 0, 0, A, "st00")]})
+    assert g.route(A, B) is None
