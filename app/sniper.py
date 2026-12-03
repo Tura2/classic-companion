@@ -1481,6 +1481,10 @@ class App:
                                                            [{"name": byname[x["quest"]]["name"], "id": str(byname[x["quest"]]["id"])}
                                                             for x in qw_raw["quests"] if x["quest"] in byname],
                                                            list(dict.fromkeys(lines)), self.data.chains, names))
+                    # when the Quests tab last matched the game, for its "Same as your game" bar
+                    # (saved once a minute at most: the window may stay open for a while)
+                    if time.time() - (prof.get("quests_checked") or 0) > 60:
+                        put("quests_checked", int(time.time()))
             else:
                 self.agree.update("tab:whole", [])
         # a quest tracked in the Quest Helper is in progress, and stays so in the Quests tab until the

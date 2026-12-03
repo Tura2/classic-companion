@@ -482,8 +482,9 @@ def make_handler(data, state, cfg):
                 if url.path == "/api/quests":
                     helper = (state.get("game") or {}).get("helper") or []
                     active = [h.get("id") for h in helper] + [a.get("id") for a in prof.get("quests_active", [])]
-                    return self.send(200, data.quests(int(prof["level"]), prof["job"], prof.get("quests_done", []),
-                                                      on_island(data, prof), active))
+                    tabs = data.quests(int(prof["level"]), prof["job"], prof.get("quests_done", []), on_island(data, prof), active)
+                    # when the game's whole In Progress list was last read (the Quests tab's "Same as your game" bar)
+                    return self.send(200, {**tabs, "checked": prof.get("quests_checked")})
                 self.send(404, {"error": "not found"})
             except Exception as e:
                 self.send(500, {"error": str(e)})

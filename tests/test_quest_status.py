@@ -61,3 +61,36 @@ def test_a_line_with_none_going_adds_its_step():
 def test_a_quest_seen_is_added_once():
     got = sniper.whole_in_progress([], [], [{"name": "A", "id": "1"}, {"name": "A", "id": "1"}], [], CHAINS, NAMES)
     assert got == [{"name": "A", "id": "1"}]
+
+
+# what a quest asks for: where an item comes from when the wiki names no monster for it
+def stand_in():
+    from types import SimpleNamespace
+    g = object.__new__(gamedata.GameData)
+    g.market = SimpleNamespace(items={})
+    g.drops = {}
+    g.item_guide = {"Arwen's Glass Shoe": {"d": [["Fire Boar", 32, None, 0, "", 0, 30]]},
+                    "Silver Ingot": {"c": [["Smithing", 4, [["Silver Ore", 5]], 400, 1, None]]}}
+    g.mob_maps = {30: {"map": 10004115, "name": "The Burnt Land V", "count": 26}}
+    g.mob_ids = {}
+    g.item_img = lambda name: None
+    g.reward_items = lambda q, fam: ([], 0)
+    g.npc_place = lambda npc: None
+    g.quest_text = lambda q: (None, None)
+    g.wiki_quest = lambda name: None
+    return g
+
+
+def item_quest(item):
+    return {"id": 1, "name": "Q", "region": "Ellinia", "level_min": 29, "npc_name": "Arwen the Fairy", "npc_id": None,
+            "requirements_list": [{"type": "item", "name": item, "count": 1, "label": f"{item} x 1"}]}
+
+
+def test_an_item_the_wiki_has_no_drop_for_takes_the_item_guides():
+    t = stand_in().quest_entry(item_quest("Arwen's Glass Shoe"), "archer", None, [])["todo"][0]
+    assert [d["monster"] for d in t["drops"]] == ["Fire Boar"] and t["where"]["name"] == "The Burnt Land V"
+
+
+def test_a_crafted_item_says_how():
+    t = stand_in().quest_entry(item_quest("Silver Ingot"), "archer", None, [])["todo"][0]
+    assert t["drops"] == [] and t["craft"] == {"skill": "Smithing", "level": 4, "from": [["Silver Ore", 5]]}

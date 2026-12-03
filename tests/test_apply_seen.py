@@ -62,6 +62,7 @@ def test_the_whole_in_progress_list_replaces_old_quests_after_three_reads():
         sniper.App.apply_seen(a, in_progress(True), None)
         assert ("9" in [q["id"] for q in a.state["profile"]["quests_active"]]) == (n < 2)
     assert a.state["profile"]["quests_active"] == [{"name": "Arwen and the Glass Shoe", "id": "1"}]
+    assert a.state["profile"]["quests_checked"] > 0      # the Quests tab's "Same as your game" bar
 
 
 def test_part_of_the_list_never_takes_a_quest_away():
@@ -69,3 +70,4 @@ def test_part_of_the_list_never_takes_a_quest_away():
     for _ in range(5):
         sniper.App.apply_seen(a, in_progress(False), None)
     assert [q["id"] for q in a.state["profile"]["quests_active"]] == ["9", "1"]
+    assert "quests_checked" not in a.state["profile"]
