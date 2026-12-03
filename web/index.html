@@ -1548,7 +1548,7 @@ function hereCard(h, size){
 const sessionKey = sv => [sv.kills_total, (sv.kills || []).map(k => k.count + "/" + (k.party || 0)).join(","), (sv.loot || []).map(x => x.count).join(","),
   sv.mesos_picked, (sv.deaths || []).length, sv.gain_pct, sv.level, (sv.chart && sv.chart.vals || []).length,
   (sv.chart && sv.chart.vals || []).slice(-1)[0]].join("|");
-function wireNow(gr, h){
+function wireNow(gr, h, keep){
   const ab = $("#allmaps-btn"); if (ab) ab.addEventListener("click", allMapsModal);
   const hb = $("#history-btn"); if (hb) hb.addEventListener("click", () => historyModal());
   const db = $("#drops-btn"); if (db) db.addEventListener("click", () => dropsModal(h));
@@ -1567,6 +1567,24 @@ function wireNow(gr, h){
   const lg = $("#lgrid");
   if (lg && gr && gr.session){
     const items = lootItems(gr.session);
+    // Now redraws on every kill (a party's: every second); the loot only when it changes, so a tile
+    // you hover keeps its card and the page arrows don't move under the mouse (2026-12-03)
+    // A pickup that only changes counts (mesos, one more Raffle Petal) updates the tiles' numbers
+    const lk = JSON.stringify(items.map(x => x.name));
+    if (keep && keep.grid && keep.grid.dataset.key === lk && keep.grid._items){
+      keep.grid._items.forEach((x, i) => Object.assign(x, items[i]));      // what the hover cards read
+      keep.grid.querySelectorAll("[data-lk]").forEach(el => {
+        const fresh = document.createElement("div");
+        fresh.innerHTML = lootTile(keep.grid._items[+el.dataset.lk], +el.dataset.lk);
+        el.className = fresh.firstChild.className;
+        el.querySelector("i").textContent = fresh.firstChild.querySelector("i").textContent;
+      });
+      lg.replaceWith(keep.grid);
+      if (keep.pager) $("#lpager").replaceWith(keep.pager);
+      return;
+    }
+    lg.dataset.key = lk;
+    lg._items = items;
     lg.dataset.page = lootPage;
     lg.addEventListener("paged", () => { lootPage = +lg.dataset.page; wireTips(lg, "[data-lk]", items, e => +e.dataset.lk); });
     // as many tiles as fit: the grid's real column count (auto-fill), times the rows that fit
@@ -1591,10 +1609,11 @@ async function renderLive(){
   const size = town && nowNpc ? await api("/api/mapsize?id=" + h.id).catch(() => null) : null;
   if (tab !== "live") return;
   const hint = g.level_hint ? `<p class="risk" style="margin:0 0 8px">The HUD seems to show level ${g.level_hint}, but those digits are new to Companion. Open Character Stat (S) once so it learns them.</p>` : "";
+  const keep = {grid: $("#lgrid"), pager: $("#lpager")};     // the loot grid shown now, kept if its loot is the same
   $("#view").innerHTML = town
     ? `${hint}<div class="now2 town"><div class="colL">${hereCard(h, size)}</div><div class="colR">${lastSessionCard(gr)}${grindSmall(gr, g)}</div></div>`
     : `${hint}<div class="now2"><div class="colL">${grindCard(gr, g)}</div><div class="colR">${sessionCard(gr)}${mapCard(h, gr && gr.session)}</div></div>`;
-  wireNow(gr, h);
+  wireNow(gr, h, keep);
   if (town) wireMaps();
   if (h && h.drops && h.drops_ok){      // the page of drops you're on stays put when Now redraws
     const dl = $("#dlist");             // none in a town: no monsters, so no drop list
