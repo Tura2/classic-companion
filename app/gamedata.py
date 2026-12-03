@@ -1539,11 +1539,18 @@ class GameData:
             elif r["type"] == "item":
                 price = self.market.items.get(r["name"], {})
                 drops = self.drops.get(r["name"], [])[:3]
-                where = self.mob_maps.get(self.mob_ids.get(drops[0]["monster"])) if drops else None
+                guide = (getattr(self, "item_guide", None) or {}).get(r["name"]) or {}
+                if not drops:    # the wiki names none: the Club FM item guide's ("Arwen's Glass Shoe": Fire Boar)
+                    drops = [{"monster": d[0], "level": d[1], "rate": d[2], "id": d[6] if len(d) > 6 else None}
+                             for d in (guide.get("d") or [])[:3] if d and d[0]]
+                first = drops[0] if drops else None
+                where = self.mob_maps.get(first.get("id") or self.mob_ids.get(first["monster"])) if first else None
+                craft = next(({"skill": c[0], "level": c[1], "from": [[i[0], i[1]] for i in (c[2] or [])]}
+                              for c in (guide.get("c") or []) if c and c[0]), None)
                 todo.append({"kind": "item", "name": r["name"], "count": r.get("count"), "label": r["label"],
                              "img": self.item_img(r["name"]), "buy": math.floor(price["p25"]) if price else None,
                              "buy_total": math.floor(price["p25"]) * r.get("count", 1) if price else None,
-                             "drops": drops, "where": where})
+                             "drops": drops, "where": where, "craft": craft})
         entry = {
             "id": qid, "name": q["name"], "region": q["region"], "level": lvl, "npc": q["npc_name"],
             "npc_id": q.get("npc_id"), "where": self.npc_place(q.get("npc_id")),

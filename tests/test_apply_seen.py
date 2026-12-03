@@ -40,3 +40,34 @@ def test_another_character_changes_nothing():
     p = a.state["profile"]
     assert (p["name"], p["job"], p["level"], p["mesos"]) == ("Hero1", "Hunter", 32, 385973)
     assert a.state["game"]["other_name"] == "Alt2"
+
+
+def quest_app(active):
+    a = app({"name": "Hero1", "job": "Hunter", "level": 42, "quests_active": active, "quests_done": []})
+    a.reader = SimpleNamespace(quests_by_name={"Arwen and the Glass Shoe": {"id": 1, "name": "Arwen and the Glass Shoe", "level_min": 29}},
+                               learn_level=lambda level: None)
+    a.data = SimpleNamespace(chains={}, quest_list=[{"id": 1, "name": "Arwen and the Glass Shoe"}])
+    return a
+
+
+def in_progress(complete):
+    return {"quest": {"tab": "in_progress", "complete": complete, "areas": [["Ellinia", 1]],
+                      "quests": [{"text": "Arwen and the Glass Shoe", "quest": "Arwen and the Glass Shoe", "line": None}]},
+            "windows": {}}
+
+
+def test_the_whole_in_progress_list_replaces_old_quests_after_three_reads():
+    a = quest_app([{"name": "Planting Trees", "id": "9"}])
+    for n in range(3):
+        sniper.App.apply_seen(a, in_progress(True), None)
+        assert ("9" in [q["id"] for q in a.state["profile"]["quests_active"]]) == (n < 2)
+    assert a.state["profile"]["quests_active"] == [{"name": "Arwen and the Glass Shoe", "id": "1"}]
+    assert a.state["profile"]["quests_checked"] > 0      # the Quests tab's "Same as your game" bar
+
+
+def test_part_of_the_list_never_takes_a_quest_away():
+    a = quest_app([{"name": "Planting Trees", "id": "9"}])
+    for _ in range(5):
+        sniper.App.apply_seen(a, in_progress(False), None)
+    assert [q["id"] for q in a.state["profile"]["quests_active"]] == ["9", "1"]
+    assert "quests_checked" not in a.state["profile"]

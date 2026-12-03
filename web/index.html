@@ -243,6 +243,30 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none}
 .ranges{display:flex;justify-content:space-between;font-size:.76rem;font-weight:800;color:var(--muted)}
 .okc{color:var(--good)}
 .qsteps{margin:0;padding-left:22px;display:grid;gap:3px;font-weight:700}
+/* Quests: the bar that says if the list is the game's, the list by area, the steps */
+.qtop{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.qtop .filters{margin:0}
+.qsync{display:flex;align-items:center;gap:8px;border-radius:8px;padding:5px 12px;font-weight:800;font-size:.9rem;flex:1;min-width:260px}
+.qsync small{font-weight:700;opacity:.85}.qsync .dot{width:10px;height:10px;border-radius:50%;background:currentColor;flex:none}
+.qsync.ok{background:var(--goodbg);color:var(--good);border:1px solid color-mix(in srgb,var(--good) 35%,transparent)}
+.qsync.old{background:var(--warnbg);color:var(--warn);border:1px solid color-mix(in srgb,var(--warn) 35%,transparent)}
+.qarea small{font-weight:700;opacity:.8}
+.qarea{display:flex;justify-content:space-between;background:var(--rim);color:#fff;font-weight:800;font-size:.8rem;padding:2px 10px;border-radius:5px;margin-top:2px}
+.qrow small b{display:inline;color:var(--blue);font-weight:800}
+.qbar{display:block;height:5px;background:var(--cell);border-radius:3px;margin-top:3px;overflow:hidden}.qbar i{display:block;height:100%;background:var(--good)}
+.qnow{background:var(--strip);border:2px solid var(--amber);border-radius:10px;padding:8px 12px;margin-top:10px}
+.qnow h3{margin:0 0 4px;font:400 .95rem "DotGothic16",sans-serif;color:var(--warn)}
+.qstep{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px dashed var(--rim-soft)}.qstep:first-of-type{border-top:0}
+.qstep .k{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-weight:900;font-size:.8rem;background:var(--cell);color:var(--muted);flex:none}
+.qstep img{width:30px;height:30px;object-fit:contain;image-rendering:pixelated;flex:none}
+.qstep .grow{flex:1;min-width:0}.qstep .what{font-weight:700}.qstep .sub{font-size:.8rem}
+.qstep.done{color:var(--muted)}.qstep.done .k{background:var(--goodbg);color:var(--good)}
+.qstep.cur .k{background:var(--amber);color:var(--gold-ink)}.qstep.cur .what{font-weight:900}
+.qstep .count{color:var(--blue);font-weight:900}.qstep .count.okc{color:var(--good)}
+.qstep .btn.qgo{background:var(--amber);color:var(--gold-ink);border-color:var(--amber)}
+.qrew{margin:8px 0 0}.qstory{margin:8px 0 0;color:var(--muted);font-size:.88rem;border-top:1px solid var(--rim-soft);padding-top:8px}.qstory b{color:var(--ink)}
+.qfix{margin-left:auto;font-size:.82rem;color:var(--muted)}.qfix summary{cursor:pointer;text-decoration:underline}
+.qfix[open] > div{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
+.qact{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .qsteps li::marker{font-family:"DotGothic16",sans-serif;color:var(--muted)}
 .task{margin:12px 0 0;padding:10px 12px;border-left:4px solid var(--blue);background:var(--cell);border-radius:0 6px 6px 0;font-weight:700}
 .task b{display:block;font:400 .95rem "DotGothic16",sans-serif;color:var(--muted);margin-bottom:2px}
@@ -914,9 +938,12 @@ function pageFit(listEl, items, renderRow, pagerEl, cols = 1){
   if (!listEl) return;
   const draw = () => {
     let page = +(listEl.dataset.page || 0);
-    listEl.innerHTML = items.length ? renderRow(items[0], 0) : "";
-    const first = listEl.firstElementChild, gap = parseFloat(getComputedStyle(listEl).rowGap) || 0;
-    const rh = first ? first.getBoundingClientRect().height + gap : 40;
+    // the tallest of the first rows sets how many fit: a list can mix short rows in (the Quests
+    // list's area headers), and a page never runs past its box
+    listEl.innerHTML = items.slice(0, 3).map((x, i) => renderRow(x, i)).join("");
+    const gap = parseFloat(getComputedStyle(listEl).rowGap) || 0;
+    const tall = Math.max(0, ...[...listEl.children].map(e => e.getBoundingClientRect().height));
+    const rh = tall ? tall + gap : 40;
     const fitRows = Math.max(1, Math.floor((listEl.clientHeight + gap) / Math.max(rh, 1)));
     const per = fitRows * cols, pages = Math.max(1, Math.ceil(items.length / per));
     page = Math.max(0, Math.min(page, pages - 1)); listEl.dataset.page = page;
@@ -1976,75 +2003,122 @@ async function renderNav(force){
   if (nav){ const next = nav.steps[nav.i + 1]; if (next) preloadMap(next.id); }
 }
 
-// Quests: In progress / Can take / Locked (needs an earlier quest) / Done, the chosen quest in full
+// Quests: In progress / Can take / Not yet (needs an earlier quest) / Done. In progress is the game's
+// own list once its Quest window is read whole (2026-12-03: "I can't count on the tab"), grouped by
+// area like the game's; each row says the next thing to do, the chosen quest opens on "What to do now"
 let qTab = null, qPick = null;
 const qPage = {};       // the page of each Quests list you're on
-const QTABS = {active: "In progress", ready: "Can take", locked: "Locked", done: "Done"};
-const QHELP = {locked: "Need an earlier quest finished first"};
-function questDetail(q, h, kind){
+const QTABS = {active: "In progress", ready: "Can take", locked: "Not yet", done: "Done"};
+const QHELP = {locked: "Waiting on an earlier quest"};
+const ago = ts => { const m = Math.max(0, Math.round((Date.now() / 1000 - ts) / 60));
+  return m < 1 ? "just now" : m < 60 ? `${m} minute${m === 1 ? "" : "s"} ago` : m < 1440 ? `${Math.round(m / 60)} hour${m < 90 ? "" : "s"} ago` : `${Math.round(m / 1440)} day${m < 2160 ? "" : "s"} ago`; };
+// what a quest asks for, with the Quest Helper's counts when it tracks the quest
+function questNeeds(q, h){
   const have = h ? Object.fromEntries(h.needs.map(n => [n.what, n.have])) : {};
-  const todo = q.todo.map(t => {
-    const got = have[t.name], full = got != null && got >= t.count;
-    const drops = (t.drops || []).map(x => `${pretty(x.monster)} (${x.rate < 10 ? x.rate.toFixed(1) : Math.round(x.rate)}%)`).join(", ");
-    const hint = t.kind === "mob" ? (t.where ? `Most at ${pretty(t.where.name)}` : "")
-      : [drops ? `Drops from ${drops}${t.where ? `, most at ${pretty(t.where.name)}` : ""}` : "", t.buy ? `or buy all ${t.count} for about ${fmt(t.buy_total)}` : ""].filter(Boolean).join("; ");
-    return `<div class="mob">${t.img ? `<img src="${esc(t.img)}" alt="" loading="lazy" onerror="this.remove()">` : ""}
-      <div class="grow"><b>${t.kind === "mob" ? "Defeat" : "Collect"} ${pretty(t.name)}</b>
-        <span class="sub" style="display:block">${hint.charAt(0).toUpperCase() + hint.slice(1)}</span></div>
-      <b class="${full ? "okc" : ""}">${got != null ? `${got} / ${t.count}` : `×${t.count}`}</b>
-      ${t.where ? `<button class="btn small" data-hunt="${t.where.map}" data-name="${esc(t.where.name)}">Go</button>` : ""}</div>`;
-  }).join("");
-  const steps = (q.steps || []).map((st, i) => `<li>${st.kind === "monster" ? `Defeat ${pretty(st.name)}`
-      : st.kind === "npc" ? `${i === 0 ? "Talk to" : i === q.steps.length - 1 ? "Bring it to" : "See"} <b>${pretty(st.name)}</b>${st.map ? ` in ${pretty(st.map)}` : ""}`
-      : `Go to ${pretty(st.map)}`}</li>`).join("");
-  const back = q.turn_in && q.turn_in.npc !== q.npc ? q.turn_in : null;
+  return q.todo.map(t => ({...t, got: have[t.name], full: have[t.name] != null && have[t.name] >= t.count}));
+}
+const backTo = q => q.turn_in && q.turn_in.npc ? q.turn_in : {npc: q.npc, where: q.where};
+// where an item comes from, in a few words: "Fire Boar (Lv 32)", "craft it (Smithing Lv 4)", "Free Market ~77,777"
+function itemFrom(t, long){
+  const bits = [];
+  if ((t.drops || []).length) bits.push(`${long ? "Drops from " : ""}${t.drops.map(x => `${pretty(x.monster)}${x.level ? ` (Lv ${x.level})` : ""}${x.rate ? ` ${x.rate < 10 ? x.rate.toFixed(1) : Math.round(x.rate)}%` : ""}`).join(", ")}${long && t.where ? `, most at ${pretty(t.where.name)}` : ""}`);
+  if (t.craft) bits.push(`${bits.length ? "or " : ""}craft it (${esc(t.craft.skill)} Lv ${t.craft.level}${long && t.craft.from.length ? `: ${t.craft.from.map(([n, c]) => `${c} ${pretty(n)}`).join(", ")}` : ""})`);
+  if (t.buy && long) bits.push(`${bits.length ? "or " : ""}Free Market about ${fmt(t.buy_total)}${t.count > 1 ? ` for ${t.count}` : ""}`);
+  return bits.join(long ? " · " : ", ");
+}
+// a list row's one line: the next thing to do
+function nextLine(q, kind, h){
+  if (kind === "done") return `Level ${q.level}+, ${esc(q.region)}`;
+  if (kind === "locked") return `First: <b>${pretty(q.needs[0] || "an earlier quest")}</b>`;
+  if (kind === "ready") return `Talk to <b>${pretty(q.npc)}</b>${q.where ? ` · ${pretty(q.where.name)}` : ""}`;
+  const t = questNeeds(q, h).find(t => !t.full);
+  if (!t){ const b = backTo(q); return `Next: <b>${q.todo.length ? "bring it to" : "talk to"} ${pretty(b.npc)}</b>${b.where ? ` · ${pretty(b.where.name)}` : ""}`; }
+  const n = t.got != null ? `${t.got}/${t.count}` : t.count;
+  if (t.kind === "mob") return `Next: <b>defeat ${n} ${pretty(t.name)}</b>${t.where ? ` · ${pretty(t.where.name)}` : ""}`;
+  const from = itemFrom(t, false);
+  return `Next: <b>get ${n} ${pretty(t.name)}</b>${from ? ` · ${from}` : ""}`;
+}
+// how far along, from the Quest Helper's counts (null when it doesn't track the quest)
+function progressOf(q, h){
+  if (!h || !q.todo.length) return null;
+  const ns = questNeeds(q, h), need = ns.reduce((a, t) => a + (t.count || 0), 0);
+  return need ? ns.reduce((a, t) => a + Math.min(t.got || 0, t.count || 0), 0) / need : null;
+}
+function questDetail(q, h, kind){
+  const needs = questNeeds(q, h), b = backTo(q), guiding = state.guide && state.guide.id === q.id;
+  const goNpc = (npc, where, label) => where ? `<button class="btn small" data-npc="${q.npc_id}" data-npcname="${esc(npc)}" data-map="${where.id}" data-mapname="${esc(where.name)}">${label || `Take me to ${pretty(npc)}`}</button>` : "";
+  const goBack = b.npc === q.npc ? goNpc(q.npc, q.where) : b.where ? `<button class="btn small" data-hunt="${b.where.id}" data-name="${esc(b.where.name)}">Take me to ${pretty(b.npc)}</button>` : "";
+  // the steps: take it from the NPC, what it asks for, bring it back; the first not done is "now"
+  const steps = [{text: `Talk to <b>${pretty(q.npc)}</b>${q.where ? ` in ${pretty(q.where.name)}` : ""}`, done: kind === "active" || kind === "done",
+                  sub: kind === "active" ? "taken" : "", btn: kind === "ready" ? goNpc(q.npc, q.where) : ""}];
+  for (const t of needs){
+    const n = t.got != null ? `<span class="count${t.full ? " okc" : ""}">${t.got} / ${t.count}</span>` : `×${t.count}`;
+    steps.push({text: `${t.kind === "mob" ? "Defeat" : "Get"} ${pretty(t.name)} ${n}`, done: kind === "done" || t.full, img: t.img,
+      sub: t.kind === "mob" ? (t.where ? `Most at ${pretty(t.where.name)}` : "") : itemFrom(t, true),
+      btn: t.where ? `<button class="btn small qgo" data-hunt="${t.where.map}" data-name="${esc(t.where.name)}">Take me there</button>` : ""});
+  }
+  if (!needs.length) (q.steps || []).slice(1).forEach(st => steps.push({text: st.kind === "monster" ? `Defeat ${pretty(st.name)}`
+      : st.kind === "npc" ? `See <b>${pretty(st.name)}</b>${st.map ? ` in ${pretty(st.map)}` : ""}` : `Go to ${pretty(st.map)}`, done: kind === "done"}));
+  if (needs.length || b.npc !== q.npc) steps.push({text: `Bring it to <b>${pretty(b.npc)}</b>${b.where ? ` in ${pretty(b.where.name)}` : ""}`,
+    done: kind === "done", btn: kind === "active" ? goBack : "", note: b.npc !== q.npc ? `not to ${pretty(q.npc)}` : ""});
+  const now = kind === "locked" ? -1 : steps.findIndex(s => !s.done);
+  const stepRows = steps.map((s, i) => `<div class="qstep${s.done ? " done" : ""}${i === now ? " cur" : ""}">
+      <span class="k">${s.done ? "✓" : i + 1}</span>${s.img ? `<img src="${esc(s.img)}" alt="" loading="lazy" onerror="this.remove()">` : ""}
+      <div class="grow"><div class="what">${s.text}${s.sub && s.done && i === 0 ? ` <span class="sub">— ${s.sub}</span>` : ""}</div>
+        ${s.sub && !s.done ? `<div class="sub">${s.sub}</div>` : ""}${s.note ? `<div class="sub">${s.note}</div>` : ""}</div>${s.done ? "" : s.btn || ""}</div>`).join("");
+  const title = {active: "What to do now", ready: "How to do it", locked: "How to do it", done: "What it was"}[kind];
   const rewards = [q.exp ? `<li class="good">${fmt(q.exp)} EXP</li>` : "", q.money ? `<li>${fmt(q.money)} mesos</li>` : ""]
-    .concat(q.items.map(i => `<li title="${esc(i.name)}${i.value ? `, worth about ${fmt(i.value)}` : ""}">${pretty(i.name)}${i.count > 1 ? " ×" + i.count : ""}${i.chance ? `, ${i.chance}%` : ""}${i.only ? `, ${esc(i.only)} only` : ""}${i.value ? `, ~${fmt(i.value)}` : ""}</li>`)).join("");
-  const tags = [q.job_quest ? `<li class="warn">Job quest</li>` : "", q.daily ? `<li>Daily</li>` : "", q.weekly ? `<li>Weekly</li>` : "",
-    `<li>Level ${q.level}+</li>`, `<li>${esc(q.region)}</li>`].join("");
-  const guiding = state.guide && state.guide.id === q.id;
-  const actions = kind === "done"
-    ? `<button class="btn" data-undone="${esc(q.id)}">Not done</button>`
-    : kind === "active" ? `<button class="btn primary" data-guide="${esc(q.id)}">${guiding ? "Guiding it now" : "Guide me in game"}</button>
-       <button class="btn" data-done="${esc(q.id)}">Done</button>
-       <button class="btn" data-inactive="${esc(q.id)}" title="Not in your quest log: the game was misread, or you dropped it">Not in progress</button>`
-    : `${q.todo.length || q.where ? `<button class="btn primary" data-guide="${esc(q.id)}">${guiding ? "Guiding it now" : "Guide me in game"}</button>` : ""}
-       ${q.where ? `<button class="btn" data-npc="${q.npc_id}" data-npcname="${esc(q.npc)}" data-map="${q.where.id}" data-mapname="${esc(q.where.name)}">Take me to ${pretty(q.npc)}</button>` : ""}
-       ${back && back.where ? `<button class="btn" data-hunt="${back.where.id}" data-name="${esc(back.where.name)}">Take me to ${pretty(back.npc)}</button>` : ""}
-       <button class="btn" data-done="${esc(q.id)}">Done</button>`;
-  return win(pretty(q.name), `<div class="body">
-      <div class="row">${slot(q.npc_img, 48)}<div class="grow"><div class="sub">From</div><b>${pretty(q.npc)}</b>${q.where ? `<div class="sub">${pretty(q.where.name)}</div>` : ""}</div></div>
-      <ul class="chips">${tags}</ul>
-      ${q.task ? `<div class="task"><b>What to do</b>${pretty(q.task)}</div>` : ""}
-      ${kind === "locked" ? `<p class="risk" style="margin:10px 0 0">Do first: ${q.needs.map(pretty).join(", ")}</p>` : ""}
-      ${steps ? `<h2 style="margin:14px 0 4px">Steps</h2><ol class="qsteps">${steps}</ol>` : ""}
-      ${back ? `<p class="risk" style="margin:8px 0 0">Bring it back to <b>${pretty(back.npc)}</b>${back.where ? ` in ${pretty(back.where.name)}` : ""}, not to ${pretty(q.npc)}.</p>` : ""}
-      ${todo ? `<h2 style="margin:14px 0 4px">What you need</h2><div class="mobs" style="margin:0">${todo}</div>` : ""}
-      ${rewards ? `<h2 style="margin:14px 0 4px">Rewards</h2><ul class="chips" style="margin:0">${rewards}</ul>` : ""}
-      ${q.next ? `<p class="sub" style="margin:8px 0 0">Leads to: ${pretty(q.next)}</p>` : ""}
-      ${q.intro ? `<p class="sub" style="margin:10px 0 0">${pretty(q.intro)}</p>` : ""}
-      ${q.wiki ? `<p class="sub" style="margin:10px 0 0;font-size:.78rem">Steps and drops: <a href="https://classicmaple.wiki" target="_blank" rel="noopener">Classic Maple Wiki</a> contributors, from <a href="${esc(q.wiki)}" target="_blank" rel="noopener">MapleClassic Wiki</a>, CC BY-NC-SA 4.0, reformatted.</p>` : ""}
-      <div class="btns qact">${actions}</div></div>`, kind === "active" ? "in progress" : "");
+    .concat(q.items.map(i => `<li title="${esc(i.name)}${i.value ? `, worth about ${fmt(i.value)}` : ""}">${pretty(i.name)}${i.count > 1 ? " ×" + i.count : ""}${i.chance ? ` <span class="sub">${i.chance}%</span>` : ""}${i.only ? ` <span class="sub">${esc(i.only)} only</span>` : ""}</li>`)).join("");
+  const tags = [q.job_quest ? `<li class="warn">Job quest</li>` : "", q.daily ? `<li>Daily</li>` : "", q.weekly ? `<li>Weekly</li>` : ""].join("");
+  // the game decides what's in progress and done; these are for when it hasn't been read right
+  const fix = kind === "done" ? `<button class="btn small" data-undone="${esc(q.id)}">It isn't done</button>`
+    : kind === "active" ? `<button class="btn small" data-done="${esc(q.id)}">I finished it</button>
+       <button class="btn small" data-inactive="${esc(q.id)}">It isn't in my quest log</button>`
+    : `<button class="btn small" data-done="${esc(q.id)}">I already did it</button>`;
+  const guide = kind !== "done" && (q.todo.length || q.where) ? `<button class="btn primary" data-guide="${esc(q.id)}">${guiding ? "Guiding it now" : "Guide me in game"}</button>` : "";
+  return win(pretty(q.name), `<div class="body qbody">
+      <div class="row">${slot(q.npc_img, 48)}<div class="grow"><div class="sub">From <b>${pretty(q.npc)}</b>${q.where ? `, ${pretty(q.where.name)}` : ""} · Level ${q.level}+</div>
+        ${tags ? `<ul class="chips" style="margin:4px 0 0">${tags}</ul>` : ""}</div></div>
+      ${kind === "locked" ? `<p class="risk" style="margin:8px 0 0">Do first: ${q.needs.map(pretty).join(", ")}</p>` : ""}
+      <div class="qnow"><h3>${title}</h3>${stepRows}</div>
+      ${rewards ? `<ul class="chips qrew">${rewards}</ul>` : ""}
+      ${q.next ? `<p class="sub" style="margin:6px 0 0">Leads to: ${pretty(q.next)}</p>` : ""}
+      ${q.task || q.intro ? `<p class="qstory"><b>Story:</b> ${pretty(q.task || q.intro)}</p>` : ""}
+      ${q.wiki ? `<p class="sub" style="margin:6px 0 0;font-size:.72rem">Steps and drops: <a href="https://classicmaple.wiki" target="_blank" rel="noopener">Classic Maple Wiki</a> contributors, from <a href="${esc(q.wiki)}" target="_blank" rel="noopener">MapleClassic Wiki</a>, CC BY-NC-SA 4.0, reformatted; Club FM item guide.</p>` : ""}
+      <div class="btns qact">${guide}<details class="qfix"><summary>Not right?</summary><div>${fix}</div></details></div></div>`, kind === "active" ? "in progress" : "");
+}
+// "Same as your game": when the game's whole In Progress list was last read
+function syncBar(d){
+  if (!d.checked) return `<div class="qsync old"><span class="dot"></span>Open your Quest window (Q) on In Progress once<small>so this list matches the game</small></div>`;
+  const fresh = Date.now() / 1000 - d.checked < 6 * 3600;
+  return fresh ? `<div class="qsync ok"><span class="dot"></span>Same as your game's Quest window<small>checked ${ago(d.checked)}</small></div>`
+    : `<div class="qsync old"><span class="dot"></span>Matched your game ${ago(d.checked)}<small>open the Quest window (Q) on In Progress to check again</small></div>`;
 }
 async function renderQuests(){
   const d = await api("/api/quests"), p = state.profile;
   const prog = Object.fromEntries(((state.game || {}).helper || []).filter(h => h.id).map(h => [h.id, h]));
   const lists = {active: d.active, ready: d.ready, locked: d.locked, done: d.done};
   if (!qTab) qTab = d.active.length ? "active" : "ready";
-  const list = lists[qTab];
+  // grouped by area, as the game's own list is ("Ellinia (3)")
+  const list = [...lists[qTab]].sort((a, b) => a.region.localeCompare(b.region) || a.level - b.level);
+  const rows = [];
+  list.forEach((x, i) => { if (!i || x.region !== list[i - 1].region) rows.push({head: x.region, n: list.filter(y => y.region === x.region).length}); rows.push(x); });
   const q = list.find(x => x.id === qPick) || list[0];
   qPick = q && q.id;
   const unknown = qTab === "active" ? (p.quests_active || []).filter(a => !a.id).map(a => a.name) : [];
-  const empty = {active: "Nothing in progress that Companion knows of. Open the game’s Quest window (Q) on its In Progress tab, or track quests in the Quest Helper.",
-    ready: "Nothing open at this level. Check back after leveling.", locked: "Nothing waiting on an earlier step.",
-    done: "Nothing marked done yet. Open the game’s Quest window (Q) on its Completed tab and Companion marks them for you, or tap Done on a quest."}[qTab];
-  const row = x => `<button class="vtab" role="tab" aria-selected="${q && x.id === q.id}" data-id="${esc(x.id)}">
-      ${slot(x.npc_img, 36)}<span class="grow"><b>${pretty(x.name)}</b><small>${prog[x.id] ? "Counting in the Quest Helper" : `Level ${x.level}+, ${esc(x.region)}${x.job_quest ? ", job quest" : ""}`}</small></span>
+  const empty = {active: "Nothing in progress that Companion knows of. Open the game’s Quest window (Q) on its In Progress tab.",
+    ready: "Nothing open at this level. Check back after leveling.", locked: "Nothing waiting on an earlier quest.",
+    done: "Nothing marked done yet. Open the game’s Quest window (Q) on its Completed tab and Companion marks them for you."}[qTab];
+  const row = x => x.head ? `<div class="qarea"><span>${esc(x.head)}</span><span>${x.n}</span></div>`
+    : `<button class="vtab qrow" role="tab" aria-selected="${q && x.id === q.id}" data-id="${esc(x.id)}" data-region="${esc(x.region)}">
+      ${slot(x.npc_img, 36)}<span class="grow"><b>${pretty(x.name)}</b><small>${nextLine(x, qTab, prog[x.id])}</small>
+      ${(pr => pr == null ? "" : `<span class="qbar"><i style="width:${Math.round(pr * 100)}%"></i></span>`)(progressOf(x, prog[x.id]))}</span>
       <span class="score">${x.exp ? `${fmt(x.exp)}<small>EXP</small>` : ""}</span></button>`;
   const island = p.level < 16 || state.on_island ? `<label class="toggle" style="margin:0 2px 10px"><input type="checkbox" id="island" ${state.on_island ? "checked" : ""}>
       I’m still on Maple Island <span class="sub">(the boat to Victoria Island is one-way)</span></label>` : "";
-  $("#view").innerHTML = `${island}<div class="filters" role="tablist" aria-label="Quests">${Object.entries(QTABS).map(([k, t]) =>
+  $("#view").innerHTML = `${island}<div class="qtop"><div class="filters" role="tablist" aria-label="Quests">${Object.entries(QTABS).map(([k, t]) =>
       `<button role="tab" data-q="${k}" aria-pressed="${k === qTab}"${QHELP[k] ? ` title="${QHELP[k]}"` : ""}>${t} ${lists[k].length}</button>`).join("")}</div>
+      ${qTab === "active" ? syncBar(d) : ""}</div>
     <div class="md" style="margin-top:8px"><div class="master paged" role="tablist">${list.length ? `<div class="plist" id="qlist" data-page="${qPage[qTab] || 0}"></div><div class="pager" id="qpager"></div>`
         : `<p class="sub" style="padding:10px;margin:0">${empty}</p>`}
       ${unknown.length ? `<p class="sub" style="padding:8px;margin:0">Also in your quest log: ${unknown.map(pretty).join(", ")}</p>` : ""}</div>
@@ -2053,7 +2127,18 @@ async function renderQuests(){
   const ql = $("#qlist");
   if (ql){
     ql.addEventListener("click", e => { const b = e.target.closest(".vtab[data-id]"); if (b){ qPick = b.dataset.id; renderQuests(); } });
-    ql.addEventListener("paged", () => { qPage[qTab] = +ql.dataset.page; });
+    ql.addEventListener("paged", () => {
+      qPage[qTab] = +ql.dataset.page;
+      // an area's header never ends a page alone; a page starting inside an area says which, room allowing
+      const last = ql.lastElementChild, first = ql.firstElementChild;
+      if (last && last.classList.contains("qarea") && last !== first) last.remove();
+      if (first && first.dataset.region && +ql.dataset.page > 0){
+        const n = rows.filter(r => !r.head && r.region === first.dataset.region).length;
+        const here = [...ql.querySelectorAll(".qrow")].filter(e => e.dataset.region === first.dataset.region).length;
+        first.insertAdjacentHTML("beforebegin", `<div class="qarea"><span>${esc(first.dataset.region)}${here < n ? " <small>(cont.)</small>" : ""}</span><span>${n}</span></div>`);
+        if (ql.scrollHeight > ql.clientHeight + 1) ql.firstElementChild.remove();
+      }
+    });
   }
   const isl = $("#island");
   if (isl) isl.addEventListener("change", async () => { await api("/api/profile", {island:isl.checked}); await loadState(); renderQuests(); });
@@ -2065,11 +2150,11 @@ async function renderQuests(){
     if (r.error){ alert(r.error); return; }
     switchTab("nav");
   }));
-  document.querySelectorAll("[data-npc]").forEach(b => b.addEventListener("click", () =>
+  document.querySelectorAll("#view [data-npc]").forEach(b => b.addEventListener("click", () =>
     goTo(+b.dataset.map, b.dataset.mapname, {id:+b.dataset.npc, name:b.dataset.npcname})));
-  document.querySelectorAll("[data-hunt]").forEach(b => b.addEventListener("click", () => goTo(+b.dataset.hunt, b.dataset.name)));
+  document.querySelectorAll("#view [data-hunt]").forEach(b => b.addEventListener("click", () => goTo(+b.dataset.hunt, b.dataset.name)));
   fitPanes();
-  if (ql) pageFit(ql, list, row, $("#qpager"));
+  if (ql) pageFit(ql, rows, row, $("#qpager"));
 }
 
 // Gear: Classic's Equipment Inventory with the best item in each slot, the game's tooltip on hover

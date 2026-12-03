@@ -125,6 +125,28 @@ def seen_in_progress(active, done, quests):
     return active + new, sorted(d for d in map(str, done) if d not in ids)
 
 
+def whole_in_progress(active, done, quests, lines, chains, names):
+    """The game's In Progress tab read whole (every area's count matches the rows read): your quests
+    in progress are exactly these, and any other is gone (finished, given up, or an old misread).
+    quests: [{"name", "id"}] seen; lines: quest lines seen ("Legend of the Snail"), each keeping the
+    quest of it already going or else adding its step. Returns the new active list."""
+    done = set(map(str, done))
+    keep = {str(q["id"]) for q in quests}
+    for n in lines:
+        chain = [str(i) for i in chains.get(n, [])]
+        going = [str(a.get("id")) for a in active if str(a.get("id")) in chain]
+        step = going or [current_step(chain, done)]
+        keep |= {i for i in step if i}
+    out = [a for a in active if str(a.get("id")) in keep]
+    have = {str(a.get("id")) for a in out}
+    names = {**names, **{str(q["id"]): q["name"] for q in quests}}
+    for i in [str(q["id"]) for q in quests] + sorted(keep):
+        if i not in have:
+            out.append({"name": names.get(i, i), "id": i})
+            have.add(i)
+    return out
+
+
 def line_step(chain_ids, done, active):
     """The quest a line seen In Progress adds to your quests: none when one of its quests is already
     going (a line can be a set of quests to choose from, like the six Omok sets), else its step."""
@@ -1414,6 +1436,7 @@ class App:
         put("skills_now", ok.get("skills_now"))
         put("sp", ok.get("sp"))
         if (qw := seen.get("quest")) and qw.get("quests"):
+            qw_raw = qw          # as read: below, qw keeps only what reads in a row agree on
             lv = int(prof.get("level") or 200)
             # the names this read was matched against: the reader's list changes with your job, and
             # a job change between the read and now may have taken a name out of it
@@ -1447,6 +1470,23 @@ class App:
                 new = [{"name": names.get(i, i), "id": i} for i in dict.fromkeys(steps) if i]
                 if new:
                     put("quests_active", prof.get("quests_active", []) + new)
+            # the whole In Progress list on screen, every row named: it IS your quests in progress,
+            # once CONFIRM_READS reads in a row see the same list (2026-12-03: 20 kept, the game had 6)
+            every = all(x["quest"] in byname or x.get("line") in self.data.chains for x in qw_raw["quests"])
+            if qw_raw["tab"] == "in_progress" and qw_raw.get("complete") and every and len(seen_ids) == len(found):
+                key = "|".join(sorted(seen_ids) + sorted("line:" + n for n in lines))
+                if key in self.agree.update("tab:whole", [key]):
+                    names = {str(q["id"]): q["name"] for q in self.data.quest_list}
+                    put("quests_active", whole_in_progress(prof.get("quests_active", []), prof.get("quests_done", []),
+                                                           [{"name": byname[x["quest"]]["name"], "id": str(byname[x["quest"]]["id"])}
+                                                            for x in qw_raw["quests"] if x["quest"] in byname],
+                                                           list(dict.fromkeys(lines)), self.data.chains, names))
+                    # when the Quests tab last matched the game, for its "Same as your game" bar
+                    # (saved once a minute at most: the window may stay open for a while)
+                    if time.time() - (prof.get("quests_checked") or 0) > 60:
+                        put("quests_checked", int(time.time()))
+            else:
+                self.agree.update("tab:whole", [])
         # a quest tracked in the Quest Helper is in progress, and stays so in the Quests tab until the
         # game says it's done, not only while a read happens to catch it
         done = set(map(str, prof.get("quests_done", [])))

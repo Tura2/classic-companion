@@ -38,6 +38,12 @@ def computed(seen, name):
     if name == "quest.lines":
         qw = seen.get("quest")
         return None if qw is None else [e["line"] for e in qw["quests"] if e.get("line")]
+    if name == "quest.names":
+        qw = seen.get("quest")
+        return None if qw is None else [e["quest"] for e in qw["quests"] if e.get("quest")]
+    if name == "quest.counts":
+        qw = seen.get("quest")
+        return None if qw is None else [c for _, c in qw.get("areas", [])]
     if name == "myshop.list":
         sh = seen.get("myshop")
         return None if sh is None else [[i["name"] or i["text"], i["count"], i["price"]] for i in sh["items"]]
