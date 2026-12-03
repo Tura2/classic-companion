@@ -771,7 +771,10 @@ input.sw:disabled{cursor:not-allowed}
 .lempty p small{display:block;font-size:.74rem;font-weight:700;margin-top:3px;white-space:normal;max-width:300px}
 .lempty p{position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);margin:0;white-space:nowrap;background:var(--win);border:1px solid var(--rim-soft);border-radius:8px;padding:10px 18px;font-weight:800;font-size:.9rem;color:var(--muted)}
 .scard .pager{margin-top:6px}
-.net{display:flex;align-items:baseline;gap:8px;margin-top:8px;padding-top:8px;border-top:1px solid var(--rim-soft)}
+.net{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 8px;margin-top:8px;padding-top:8px;border-top:1px solid var(--rim-soft)}
+.dhead .netv{margin-left:auto;font:900 .8rem "Nunito",sans-serif;letter-spacing:.04em}.dhead .netv b{font-size:1.05rem;color:var(--good);letter-spacing:0;margin-left:4px}.dhead .netv b.neg{color:var(--bad)}
+.netsub{font-size:.78rem;font-weight:700;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:-2px 0 6px}
+.net b.neg{color:var(--bad)}
 .net > span:first-child{font:900 .85rem "Nunito",sans-serif;letter-spacing:.06em}.net b{color:var(--good);font-size:1.25rem}.net b.zero{color:var(--muted)}
 .mapcard{flex:none}.mapcard > .title .btn{display:inline-flex;align-items:center;gap:5px}
 .mboxes{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px}
@@ -1323,9 +1326,39 @@ function sessionCard(gr){
     : `<div class="lempty">${ghosts}<p>Nothing picked up yet</p></div>`;
   return `<section class="card win scard"><div class="title"><span>${itemIcon(4000094, 22)} This session</span><small>${sv.since ? `${dur(n.active_s)} · since ${clock(sv.since)}` : ""}</small></div>
     <div class="body">${xpRow(sv)}
-      <div class="dhead">${itemIcon(2028000, 18)} Loot ${gr.corner ? `<span class="sub">hover an item for what it is and its worth</span>` : ""}</div>${loot}
-      <div class="net"><span>NET</span>${sv.mesos_picked ? `<b>+${fmt(sv.mesos_picked)}</b><span class="sub">mesos${sv.mesos_per_min != null ? ` · ${fmt(sv.mesos_per_min)}/min` : ""}</span>`
-        : `<b class="zero">0</b><span class="sub">mesos so far</span>`}</div></div></section>`;
+      <div class="dhead">${itemIcon(2028000, 18)} Loot ${netTotal(netParts(sv))}</div>${netBits(sv, netParts(sv), "netsub")}${loot}</div></section>`;
+}
+// NET: the mesos picked up, plus what the items picked up are worth, less the potions drunk (both at
+// the usual market price, else what an NPC pays). Mesos alone said +10,174 while 73 potions went
+// (2026-12-03), so each part is said in words
+function netParts(sv){
+  const worth = x => x.msc || x.npc || 0;
+  let items = 0, potions = 0;
+  for (const x of sv.loot || []){
+    items += (x.picked ?? Math.max(0, x.count)) * worth(x);
+    potions += (x.used || 0) * worth(x);
+  }
+  const mesos = sv.mesos_picked || 0;
+  return {mesos, items: Math.round(items), potions: Math.round(potions), net: Math.round(mesos + items - potions)};
+}
+const signed = v => (v < 0 ? "−" : "+") + fmt(Math.abs(v));
+const netNone = p => !p.mesos && !p.items && !p.potions;
+// the total, "NET ~+17,301" ("~": items and potions are at market prices)
+const netTotal = p => netNone(p) ? `<span class="sub">nothing picked up yet</span>`
+  : `<span class="netv">NET <b class="${p.net < 0 ? "neg" : ""}">${p.items || p.potions ? "~" : ""}${signed(p.net)}</b></span>`;
+// what it's made of, in words: "mesos +13,735 (792/min) · items worth ~18,584 · potions drunk −15,018"
+function netBits(sv, p, cls){
+  if (netNone(p)) return "";
+  const bits = [`mesos ${signed(p.mesos)}${sv.mesos_per_min != null ? ` (${fmt(sv.mesos_per_min)}/min)` : ""}`];
+  if (p.items) bits.push(`items worth ~${fmt(p.items)}`);
+  if (p.potions) bits.push(`potions drunk −${fmt(p.potions)}`);
+  return `<div class="${cls}">${bits.join(" · ")}</div>`;
+}
+// a saved session's NET line (Grind history): the total and its parts
+function netLine(sv){
+  const p = netParts(sv);
+  if (netNone(p)) return `<div class="net"><span>NET</span><b class="zero">0</b><span class="sub">nothing picked up or drunk</span></div>`;
+  return `<div class="net"><span>NET</span><b class="${p.net < 0 ? "neg" : ""}">${p.items || p.potions ? "~" : ""}${signed(p.net)}</b>${netBits(sv, p, "sub")}</div>`;
 }
 // This map while grinding: its monsters (Lv, HP, EXP) with your kills; its drops in a pop-up
 function mapCard(h, sv){
@@ -1431,12 +1464,13 @@ const killRow = top => k => `<div class="krow">${k.img ? `<img src="${esc(k.img)
     <div><b>${k.name == null ? "Unnamed" : pretty(k.name)}</b><div class="kbar"><i style="width:${Math.max(1, k.count / top * 100)}%"></i></div></div><b class="kn">${fmt(k.count)}</b></div>`;
 // an open row: the map, four boxes, the chart, the EXP bar, then loot | kills; an older row only its totals
 function histBody(c){
-  const net = c.mesos_picked ?? c.mesos_change, nd = c.deaths_count || 0, kt = c.kills_total || 0;
-  const netS = net == null ? "—" : net < 0 ? `−${fmt(-net)}` : `+${fmt(net)}`;
+  const np = c.mesos_picked != null && c.loot ? netParts(c) : null;     // the same NET as the Loot line below
+  const net = np ? np.net : c.mesos_change, nd = c.deaths_count || 0, kt = c.kills_total || 0;
+  const netS = net == null ? "—" : (np && (np.items || np.potions) ? "~" : "") + (net < 0 ? `−${fmt(-net)}` : `+${fmt(net)}`);
   const top = `<div class="xtop">${c.map_id ? `<img class="hthumb" src="/api/mapimg?id=${c.map_id}" alt="" onerror="this.remove()">` : ""}<div class="gstrip hs">
       <div><b${c.best_minute != null ? ` class="best">${fmt(c.best_minute)}` : ">—"}</b><span>best minute</span></div>
       <div><b>${c.party && !kt ? "—" : fmt(kt)}</b><span>killed${c.party ? " · party" : c.kills_per_min != null ? ` · ${c.kills_per_min} a minute` : ""}</span></div>
-      <div><b>${netS}</b><span>net mesos</span></div>
+      <div><b>${netS}</b><span>${np ? "net, loot included" : "net mesos"}</span></div>
       <div><b>${nd}</b><span>${nd === 1 ? "death" : "deaths"}${nd ? ` · −${fmt(c.exp_lost || 0)} EXP` : ""}</span></div></div></div>`;
   if (c.old) return `<div class="xbody">${top}<div class="oldnote">Saved before Companion kept the full story: no chart, loot or kills per monster for this one.
     Sessions from now on keep everything.</div></div>`;
@@ -1449,8 +1483,7 @@ function histBody(c){
   const died = !nd ? "" : `<div class="deathrow">${TOMB(16)} ${nd === 1 && d.length ? `Died once, at ${clock(d[0].ts)}` : nd === 1 ? "Died once" : `Died ${nd} times`} · lost ${fmt(c.exp_lost || 0)} EXP</div>`;
   return `<div class="xbody">${top}${chartBox(c.minutes, d, c.exp_gained, false, c.levelups)}${histLevels(c)}
     <div class="hsplit"><div class="hcol"><div class="dhead">${itemIcon(2028000, 18)} Loot <span class="sub">picked up − drunk</span></div>${loot}
-        <div class="net"><span>NET</span><b class="${net == null ? "zero" : ""}">${netS}</b><span class="sub">mesos${c.mesos_picked != null
-          ? ` picked up${c.mesos_per_min != null ? ` · ${fmt(c.mesos_per_min)} a minute` : ""}` : net != null ? ", your mesos’ change" : ""}</span></div></div>
+        ${c.mesos_picked != null ? netLine(c) : `<div class="net"><span>NET</span><b class="${net == null ? "zero" : ""}">${netS}</b><span class="sub">mesos${net != null ? ", your mesos’ change" : ""}</span></div>`}</div>
       <div class="hcol"><div class="dhead">${itemIcon(4000094, 18)} Killed <span class="sub">${fmt(kt)}${c.kills_per_min != null ? ` · ${c.kills_per_min} a minute` : ""}${party ? ` · +${fmt(party)} by party` : ""}</span></div>
         ${kills}${died}</div></div></div>`;
 }
@@ -1575,7 +1608,7 @@ function hereCard(h, size){
 const sessionKey = sv => [sv.kills_total, (sv.kills || []).map(k => k.count + "/" + (k.party || 0)).join(","), (sv.loot || []).map(x => x.count).join(","),
   sv.mesos_picked, (sv.deaths || []).length, sv.gain_pct, sv.level, (sv.chart && sv.chart.vals || []).length,
   (sv.chart && sv.chart.vals || []).slice(-1)[0]].join("|");
-function wireNow(gr, h){
+function wireNow(gr, h, keep){
   const ab = $("#allmaps-btn"); if (ab) ab.addEventListener("click", allMapsModal);
   const hb = $("#history-btn"); if (hb) hb.addEventListener("click", () => historyModal());
   const db = $("#drops-btn"); if (db) db.addEventListener("click", () => dropsModal(h));
@@ -1594,6 +1627,24 @@ function wireNow(gr, h){
   const lg = $("#lgrid");
   if (lg && gr && gr.session){
     const items = lootItems(gr.session);
+    // Now redraws on every kill (a party's: every second); the loot only when it changes, so a tile
+    // you hover keeps its card and the page arrows don't move under the mouse (2026-12-03)
+    // A pickup that only changes counts (mesos, one more Raffle Petal) updates the tiles' numbers
+    const lk = JSON.stringify(items.map(x => x.name));
+    if (keep && keep.grid && keep.grid.dataset.key === lk && keep.grid._items){
+      keep.grid._items.forEach((x, i) => Object.assign(x, items[i]));      // what the hover cards read
+      keep.grid.querySelectorAll("[data-lk]").forEach(el => {
+        const fresh = document.createElement("div");
+        fresh.innerHTML = lootTile(keep.grid._items[+el.dataset.lk], +el.dataset.lk);
+        el.className = fresh.firstChild.className;
+        el.querySelector("i").textContent = fresh.firstChild.querySelector("i").textContent;
+      });
+      lg.replaceWith(keep.grid);
+      if (keep.pager) $("#lpager").replaceWith(keep.pager);
+      return;
+    }
+    lg.dataset.key = lk;
+    lg._items = items;
     lg.dataset.page = lootPage;
     lg.addEventListener("paged", () => { lootPage = +lg.dataset.page; wireTips(lg, "[data-lk]", items, e => +e.dataset.lk); });
     // as many tiles as fit: the grid's real column count (auto-fill), times the rows that fit
@@ -1618,10 +1669,11 @@ async function renderLive(){
   const size = town && nowNpc ? await api("/api/mapsize?id=" + h.id).catch(() => null) : null;
   if (tab !== "live") return;
   const hint = g.level_hint ? `<p class="risk" style="margin:0 0 8px">The HUD seems to show level ${g.level_hint}, but those digits are new to Companion. Open Character Stat (S) once so it learns them.</p>` : "";
+  const keep = {grid: $("#lgrid"), pager: $("#lpager")};     // the loot grid shown now, kept if its loot is the same
   $("#view").innerHTML = town
     ? `${hint}<div class="now2 town"><div class="colL">${hereCard(h, size)}</div><div class="colR">${lastSessionCard(gr)}${grindSmall(gr, g)}</div></div>`
     : `${hint}<div class="now2"><div class="colL">${grindCard(gr, g)}</div><div class="colR">${sessionCard(gr)}${mapCard(h, gr && gr.session)}</div></div>`;
-  wireNow(gr, h);
+  wireNow(gr, h, keep);
   if (town) wireMaps();
   if (h && h.drops && h.drops_ok){      // the page of drops you're on stays put when Now redraws
     const dl = $("#dlist");             // none in a town: no monsters, so no drop list
