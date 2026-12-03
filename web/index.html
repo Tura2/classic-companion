@@ -777,15 +777,17 @@ input.sw:disabled{cursor:not-allowed}
 .net b.neg{color:var(--bad)}
 .net > span:first-child{font:900 .85rem "Nunito",sans-serif;letter-spacing:.06em}.net b{color:var(--good);font-size:1.25rem}.net b.zero{color:var(--muted)}
 .mapcard{flex:none}.mapcard > .title .btn{display:inline-flex;align-items:center;gap:5px}
-.mboxes{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px}
-.mbox{display:grid;grid-template-columns:64px 1fr auto;align-items:center;gap:10px;background:var(--cell);border-radius:8px;padding:6px 10px}
-.mpic{width:64px;height:64px;border-radius:8px;background:linear-gradient(#26304A,#1B2236);border:1px solid #3A4766;display:grid;place-items:center}
-.mpic img{max-width:52px;max-height:52px;image-rendering:pixelated;object-fit:contain}
+/* a line per monster: three of them in boxes took two rows and squeezed the loot above (2026-12-03) */
+.mboxes{display:grid;grid-template-columns:1fr;gap:4px}
+.mbox{display:grid;grid-template-columns:40px 1fr auto;align-items:center;gap:10px;background:var(--cell);border-radius:8px;padding:3px 10px 3px 4px}
+.mpic{width:40px;height:40px;border-radius:7px;background:linear-gradient(#26304A,#1B2236);border:1px solid #3A4766;display:grid;place-items:center}
+.mpic img{max-width:34px;max-height:34px;image-rendering:pixelated;object-fit:contain}
+.mbox .mst span i{font-style:normal;color:var(--muted);margin:0 3px}
 .mst{display:flex;flex-direction:column;gap:1px;min-width:0}
 .mst b{font-size:.95rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.mst span{display:flex;align-items:center;gap:5px;font-size:.8rem;font-weight:800;color:var(--ink)}
+.mst span{display:flex;align-items:center;gap:4px;font-size:.78rem;white-space:nowrap;overflow:hidden;font-weight:800;color:var(--ink)}
 .mi{width:14px;height:14px;flex:none}
-.kc{text-align:right;line-height:1;align-self:start;padding-top:4px}.kc small.pk{color:var(--blue);margin-top:3px;white-space:nowrap}.kc b{font-size:1.3rem}.kc small{display:block;font-size:.7rem;color:var(--muted);font-weight:800}
+.kc{text-align:right;line-height:1.1;white-space:nowrap}.kc em.pk{color:var(--blue);font-style:normal}.kc b{font-size:1.1rem}.kc small{display:block;font-size:.7rem;color:var(--muted);font-weight:800}
 .modal{position:fixed;inset:0;background:rgba(20,28,45,.55);display:grid;place-items:center;z-index:40}
 .popwin{width:min(900px,94vw);max-height:90vh;display:flex;flex-direction:column;margin:0}
 .popwin > .body{min-height:0;display:flex;flex-direction:column}
@@ -1343,9 +1345,9 @@ function netParts(sv){
 }
 const signed = v => (v < 0 ? "−" : "+") + fmt(Math.abs(v));
 const netNone = p => !p.mesos && !p.items && !p.potions;
-// the total, "NET ~+17,301" ("~": items and potions are at market prices)
+// the total, "NET ≈ +17,301" ("≈": items and potions are at market prices)
 const netTotal = p => netNone(p) ? `<span class="sub">nothing picked up yet</span>`
-  : `<span class="netv">NET <b class="${p.net < 0 ? "neg" : ""}">${p.items || p.potions ? "~" : ""}${signed(p.net)}</b></span>`;
+  : `<span class="netv">NET <b class="${p.net < 0 ? "neg" : ""}">${p.items || p.potions ? "≈ " : ""}${signed(p.net)}</b></span>`;
 // what it's made of, in words: "mesos +13,735 (792/min) · items worth ~18,584 · potions drunk −15,018"
 function netBits(sv, p, cls){
   if (netNone(p)) return "";
@@ -1358,7 +1360,7 @@ function netBits(sv, p, cls){
 function netLine(sv){
   const p = netParts(sv);
   if (netNone(p)) return `<div class="net"><span>NET</span><b class="zero">0</b><span class="sub">nothing picked up or drunk</span></div>`;
-  return `<div class="net"><span>NET</span><b class="${p.net < 0 ? "neg" : ""}">${p.items || p.potions ? "~" : ""}${signed(p.net)}</b>${netBits(sv, p, "sub")}</div>`;
+  return `<div class="net"><span>NET</span><b class="${p.net < 0 ? "neg" : ""}">${p.items || p.potions ? "≈ " : ""}${signed(p.net)}</b>${netBits(sv, p, "sub")}</div>`;
 }
 // This map while grinding: its monsters (Lv, HP, EXP) with your kills; its drops in a pop-up
 function mapCard(h, sv){
@@ -1370,14 +1372,14 @@ function mapCard(h, sv){
   const guess = !named && sv && sv.kills_total ? sv.kills_total : 0;
   const mobs = [...h.mobs].sort((a, b) => (counts[b.name] || 0) - (counts[a.name] || 0) || (b.count || 0) - (a.count || 0));
   const boxes = mobs.map(m => `<div class="mbox"><div class="mpic">${m.img ? `<img src="${esc(m.img)}" alt="">` : ""}</div>
-      <div class="mst"><b title="${pretty(m.name)}">${pretty(m.name)}</b><span>${IC_LV}Lv ${m.level ?? "?"}</span><span>${IC_HP}${m.hp != null ? fmt(m.hp) : "?"} HP</span><span>${IC_EXP}${m.exp != null ? fmt(m.exp) : "?"} EXP</span></div>
-      <div class="kc"><b>${named ? fmt(counts[m.name] || 0) : "—"}</b><small>killed</small>${byParty[m.name] ? `<small class="pk">+${fmt(byParty[m.name])} by party</small>` : ""}</div></div>`).join("");
+      <div class="mst"><b title="${pretty(m.name)}">${pretty(m.name)}</b><span>${IC_LV}Lv ${m.level ?? "?"}<i>·</i>${IC_HP}${m.hp != null ? fmt(m.hp) : "?"} HP<i>·</i>${IC_EXP}${m.exp != null ? fmt(m.exp) : "?"} EXP</span></div>
+      <div class="kc"><b>${named ? fmt(counts[m.name] || 0) : "—"}</b><small>killed${byParty[m.name] ? `<em class="pk"> +${fmt(byParty[m.name])} party</em>` : ""}</small></div></div>`).join("");
   const other = ((sv && sv.kills) || []).filter(k => k.count && !h.mobs.some(m => m.name === k.name)).reduce((a, k) => a + k.count, 0);
   const dropsBtn = h.drops_ok && h.drops.length ? `<button class="btn mini" id="drops-btn">${itemIcon(2028000, 16)} Worth picking up ›</button>`
     : `<small>${h.mobs.length ? "No drop data right now" : esc(h.street || "")}</small>`;
   return `<section class="card win mapcard"><div class="title"><span>${markIcon(h.mark, 22)} This map · ${pretty(h.name)}</span>${dropsBtn}</div>
     <div class="body">${boxes ? `<div class="mboxes">${boxes}</div>` : `<p class="sub" style="margin:0">No monsters here.</p>`}
-      ${sv && sv.party ? `<p class="sub" style="margin:6px 0 0">${named ? "In a party your EXP comes in shares, so only the kills Companion can tell apart are counted."
+      ${sv && sv.party ? `<p class="sub" style="margin:6px 0 0;font-size:.78rem">${named ? "In a party: only the kills Companion can tell apart are counted."
           : "In a party your EXP comes in shares, so kills aren't counted."}</p>`
         : `${other ? `<p class="sub" style="margin:6px 0 0">${fmt(other)} more killed for EXP no monster here gives (a bonus).</p>` : ""}
       ${guess ? `<p class="sub" style="margin:6px 0 0">About ${fmt(guess)} killed this session (worked out from your EXP).</p>` : ""}`}</div></section>`;
@@ -1466,7 +1468,7 @@ const killRow = top => k => `<div class="krow">${k.img ? `<img src="${esc(k.img)
 function histBody(c){
   const np = c.mesos_picked != null && c.loot ? netParts(c) : null;     // the same NET as the Loot line below
   const net = np ? np.net : c.mesos_change, nd = c.deaths_count || 0, kt = c.kills_total || 0;
-  const netS = net == null ? "—" : (np && (np.items || np.potions) ? "~" : "") + (net < 0 ? `−${fmt(-net)}` : `+${fmt(net)}`);
+  const netS = net == null ? "—" : (np && (np.items || np.potions) ? "≈ " : "") + (net < 0 ? `−${fmt(-net)}` : `+${fmt(net)}`);
   const top = `<div class="xtop">${c.map_id ? `<img class="hthumb" src="/api/mapimg?id=${c.map_id}" alt="" onerror="this.remove()">` : ""}<div class="gstrip hs">
       <div><b${c.best_minute != null ? ` class="best">${fmt(c.best_minute)}` : ">—"}</b><span>best minute</span></div>
       <div><b>${c.party && !kt ? "—" : fmt(kt)}</b><span>killed${c.party ? " · party" : c.kills_per_min != null ? ` · ${c.kills_per_min} a minute` : ""}</span></div>
