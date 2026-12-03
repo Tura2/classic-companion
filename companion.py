@@ -28,6 +28,7 @@ for _var in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
 
 import json
 import queue
+import re
 import sys
 import threading
 import time
@@ -37,6 +38,7 @@ from urllib.parse import parse_qs, urlparse
 
 import cozy
 import discord_link
+import logo
 from reader import CORNER_READ, MIN_HEIGHT
 from gamedata import JOBS, GameData, portal_meta
 
@@ -374,6 +376,9 @@ def make_handler(data, state, cfg):
                     if url.path == "/logo.png":
                         return self.send(200, (RES_DIR / "web" / "logo.png").read_bytes(), "image/png")
                     return self.send(200, (RES_DIR / "web" / "logo.ico").read_bytes(), "image/x-icon")
+                if (m := re.fullmatch(r"/logo-(\d+)\.png", url.path)):   # one of logo.ico's sharp frames
+                    raw = logo.png(int(m.group(1)))
+                    return self.send(200, raw, "image/png", "max-age=86400") if raw else self.send(404, {"error": "no such size"})
                 if url.path == "/equip_classic.png":   # Classic's Equipment Inventory window, for the Gear tab
                     return self.send(200, (RES_DIR / "web" / "equip_classic.png").read_bytes(), "image/png", "max-age=86400")
                 if url.path == "/api/portal.webp":   # the game's portal, drawn on maps

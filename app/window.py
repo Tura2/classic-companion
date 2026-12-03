@@ -53,12 +53,12 @@ class Window:
 
         top = tk.Frame(self.root, bg=BG)
         top.pack(fill="x", padx=14, pady=(12, 6))
-        try:
-            self.logo = tk.PhotoImage(file=str(RES_DIR / "web" / "logo.png"))
-            if self.logo.width() > 64:
-                self.logo = self.logo.subsample(max(1, self.logo.width() // 48))
+        try:     # the frame drawn for this size (48 px at 100 %, 60 at 125 %), not the 256 px one shrunk
+            from PIL import ImageTk
+            import logo
+            self.logo = ImageTk.PhotoImage(logo.nearest(round(48 * k)), master=self.root)
             tk.Label(top, image=self.logo, bg=BG).pack(side="left", padx=(0, 10))
-        except tk.TclError:
+        except Exception:
             pass
         words = tk.Frame(top, bg=BG)
         words.pack(side="left", fill="x", expand=True)
