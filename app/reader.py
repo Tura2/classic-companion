@@ -755,6 +755,8 @@ def match_quest(text, names, cutoff=86):
         hit = starting(cut.lower()[:len(cut) - 1])
         if hit is not False:
             return hit       # "Maple World's Unique Fun:..." is two lines (Match Cards, Omok): None
+    if len(cut) >= 8 and starting(cut.lower()) is None:
+        return None          # the start of several names, its "..." not read: still never a guess
     hit = process.extractOne(text, names, scorer=fuzz.WRatio, score_cutoff=cutoff) if len(text) >= 6 else None
     if hit:
         return hit[0]
@@ -778,19 +780,72 @@ def read_quest_window(frame, t, s, quest_names, line_names=()):
         return None     # no open tab under it: "Quest" was other text, like a half-covered Quest Helper title
     if sorted(reds.values())[-2] * 1.8 > reds[tab]:
         return None     # no clear open tab: reading Available as Completed would mark quests you never did
+    heads = quest_heads(frame, x, y, s)
     names = []
-    for text, *_ in read_box(frame, (x + 53 * s, y + 60 * s, x + 340 * s, y + 560 * s), s):
+    # In Progress rows start with a check box and an arrow; Available's and Completed's with an icon
+    # only, so their names start 22 px further left (2026-12-03: "tent] Trick or Treat!")
+    left = 53 if tab == "in_progress" else 29
+    for text, _, ty, _, th in read_box(frame, (x + left * s, y + 60 * s, x + 340 * s, y + 560 * s), s, pad=4):
+        mid = ty + th / 2
+        if any(h["top"] - 3 * s <= mid <= h["bottom"] + 3 * s for h in heads):
+            continue     # an area header like "Henesys (2)", read on its own (quest_heads)
+        text = re.sub(r"^[^\w\[]+", "", text)        # an icon read as "O ", "@ ", "! "
         if re.search(r"\(\d+\)\s*$", text) or len(text) < 4:
-            continue     # area headers like "Henesys (2)"
+            continue
         text = text.replace("VV", "W")      # the quest list's font reads W as VV
         from rapidfuzz import fuzz
-        if any(fuzz.ratio(text.rstrip(".:… "), n["text"]) >= 75 for n in names):
-            continue     # the same quest read twice (a row half-scrolled into view)
         quest = match_quest(text, quest_names)
         # a quest line shows under its own name ("Caretaker's Ledger"), not its step's
-        names.append({"text": text.rstrip(".:… "), "quest": quest,
-                      "line": None if quest else match_quest(text, line_names)})
-    return {"tab": tab, "quests": names}
+        line = None if quest else match_quest(text, line_names)
+        # the same quest read twice (a row half-scrolled into view, a hover's tooltip over the next
+        # row): by the quest it names, never by look, since "First Greeting with Jake, the Tow..."
+        # and "...with Nella, the Tow..." are 90 % alike (2026-12-03: five First Greetings lost)
+        if (quest and any(n["quest"] == quest for n in names)) or (line and any(n["line"] == line for n in names)) or \
+                (not quest and not line and any(fuzz.partial_ratio(text.rstrip(".:… "), n["text"]) >= 90 for n in names)):
+            continue
+        names.append({"text": text.rstrip(".:… "), "quest": quest, "line": line})
+    # the whole list is on screen: it doesn't scroll, every area header's count was read, and the
+    # rows under them add up to it (a closed area, or a row not read, and it isn't)
+    counts = [h["count"] for h in heads]
+    complete = (bool(heads) and None not in counts and not quest_list_scrolls(frame, x, y, s)
+                and sum(counts) == len(names) and all(n["quest"] or n["line"] for n in names))
+    return {"tab": tab, "quests": names, "areas": [[h["area"], h["count"]] for h in heads], "complete": complete}
+
+
+QUEST_HEAD = ((156, 176, 200), (176, 148, 109))     # an area header's band: blue, or tan when open on Available
+
+
+def quest_heads(frame, x, y, s):
+    """The quest list's area headers on screen, top to bottom: {"area", "count", "top", "bottom"}.
+    Found by their band's color, then read white-on-color alone ("Ellinia (3)"): in the list's gray
+    read the white text often goes ("enesys (2)") or the first header is lost."""
+    l, t, r, b = int(x + 45 * s), int(y + 60 * s), int(x + 325 * s), int(y + 560 * s)
+    a = np.asarray(frame.crop((l, t, r, b)).convert("RGB")).astype(int)
+    hit = np.zeros(a.shape[0], bool)
+    for c in QUEST_HEAD:
+        hit |= (np.abs(a - c).max(axis=2) <= 14).mean(axis=1) > 0.5
+    heads, y0 = [], None
+    for i, v in enumerate(list(hit) + [False]):
+        if v and y0 is None:
+            y0 = i
+        elif not v and y0 is not None:
+            if i - y0 >= 10 * s:
+                heads.append((t + y0, t + i - 1))
+            y0 = None
+    out = []
+    for top, bottom in heads:
+        text = " ".join(ln[0] for ln in read_box(frame, (x + 38 * s, top - 2, x + 330 * s, bottom + 3), s, pad=4,
+                                                 prep="white"))
+        m = re.search(r"^\W*(.*?)\s*\(\s*([\dlIi|!]+)\s*\)", text)
+        count = int(re.sub(r"[lIi|!]", "1", m.group(2))) if m else None
+        out.append({"area": m.group(1).strip() if m else text.strip(), "count": count, "top": top, "bottom": bottom})
+    return out
+
+
+def quest_list_scrolls(frame, x, y, s):
+    """The quest list is longer than the window: its scroll bar's arrow is blue, not gray."""
+    a = np.asarray(frame.crop((int(x + 343 * s), int(y + 66 * s), int(x + 353 * s), int(y + 78 * s))).convert("RGB")).astype(int)
+    return a.size > 0 and float((a[..., 2] - a[..., 0]).mean()) > 30
 
 
 PROGRESS = re.compile(r"^\s*(\d[\d\s/\\Il!|$t.,'`]*?)\s*(?:no\s+)?([A-Za-z].*)?$")   # "1 \ 1": a slash read as \

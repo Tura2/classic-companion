@@ -34,3 +34,30 @@ def test_a_quest_done_and_in_progress_is_done():
     # both lists name it: the Completed tab took it out of progress, so it shows once, as done
     tabs = board((1, [])).quests(30, "Hunter", done=["1"], active=["1"])
     assert tabs["active"] == [] and [e["id"] for e in tabs["done"]] == ["1"]
+
+
+# the game's In Progress tab read whole (2026-12-03: Companion had 20 in progress, the game 6)
+CHAINS = {"Legend of the Snail": ["30", "31", "32"], "Caretaker's Ledger": ["40", "41"]}
+NAMES = {"30": "The Old Snail", "31": "Hero of the Story", "32": "Snail Hunt", "40": "The Filing Error", "41": "Chief Stan's Signature"}
+
+
+def test_the_whole_list_is_exactly_your_quests():
+    stale = [{"name": "Planting Trees", "id": "9"}, {"name": "Arwen and the Glass Shoe", "id": "1"}]
+    got = sniper.whole_in_progress(stale, [], [{"name": "Arwen and the Glass Shoe", "id": "1"}], [], CHAINS, NAMES)
+    assert got == [{"name": "Arwen and the Glass Shoe", "id": "1"}]
+
+
+def test_a_line_keeps_its_quest_already_going():
+    have = [{"name": "Snail Hunt", "id": "32"}, {"name": "The Filing Error", "id": "40"}]
+    got = sniper.whole_in_progress(have, ["30", "31"], [], ["Legend of the Snail"], CHAINS, NAMES)
+    assert got == [{"name": "Snail Hunt", "id": "32"}]       # Caretaker's Ledger isn't in the list: gone
+
+
+def test_a_line_with_none_going_adds_its_step():
+    got = sniper.whole_in_progress([], ["30"], [], ["Legend of the Snail"], CHAINS, NAMES)
+    assert got == [{"name": "Hero of the Story", "id": "31"}]
+
+
+def test_a_quest_seen_is_added_once():
+    got = sniper.whole_in_progress([], [], [{"name": "A", "id": "1"}, {"name": "A", "id": "1"}], [], CHAINS, NAMES)
+    assert got == [{"name": "A", "id": "1"}]

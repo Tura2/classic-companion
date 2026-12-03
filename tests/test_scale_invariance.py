@@ -81,6 +81,17 @@ KNOWN = {
     ("skills_1st", "skills.levels", 1600): "F9",
     ("skills_1st", "map.street", 1080): "F6",     # read "Road": too little to name the street
     ("skills_hunter", "skills.levels", 1600): "F9",
+    # the Quest window pictures of 2026-12-03 (1920 x 1200, everything but the window grayed):
+    # F17 the window isn't found in their 1080 redraw (main's reader neither; no real 1080 Quest picture
+    # yet). F18 the area counts aren't read at 1050, so the list isn't taken as whole: nothing is removed
+    **{("quest_" + c, f, 1080): "F17" for c, fs in (
+        ("available_1200", ("quest.tab", "quest.complete", "quest.names")),
+        ("completed_1200", ("quest.tab", "quest.complete", "quest.names")),
+        ("inprogress_1200", ("quest.tab", "quest.complete", "quest.counts", "quest.names", "quest.lines")),
+        ("inprogress_tip_1200", ("quest.tab", "quest.complete"))) for f in fs},
+    ("quest_inprogress_1200", "quest.complete", 1050): "F18",
+    ("quest_inprogress_1200", "quest.counts", 1050): "F18",
+    ("quest_completed_1200", "quest.names", 1600): "F9",     # "Asking After Shumi" left unnamed, not guessed
 }
 
 _seen = {}
