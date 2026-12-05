@@ -1059,6 +1059,14 @@ def _text_box(lines, s, left=24, right=40, below=5):
 
 
 MISSED = {"text": None}   # the last mini map title read close up that named no map (for the log)
+# the window's own "MINI MAP" title, read where the map's name should be when the window is dragged
+# past the screen's left edge ("I map", "rntnl map", reported 2026-12-04): no map's name ends in "map"
+OWN_TITLE = re.compile(r"^.{0,8}\b(?:map|rnap)\W*$", re.I)
+
+
+def miss(last):
+    """Keep a title that named no map for the log, unless it's the mini map's own title."""
+    MISSED["text"] = None if last and OWN_TITLE.match(last.strip()) else last
 
 
 def known_street(text, streets):
@@ -1133,7 +1141,7 @@ def read_minimap_at(frame, title, s, map_names, buttons=None, streets=()):
     right = buttons[1] + buttons[3] + 8 * s if buttons and abs(buttons[2] - y) < 20 * s else x + 340 * s
     street, name, lines, last = read_title(frame, (x + 60 * s, y + 24 * s, right, y + 82 * s), s, map_names, streets)
     if not name:
-        MISSED["text"] = last
+        miss(last)
         return None, None, None, None
     return street, name, _text_box(lines, s), False
 
@@ -1148,7 +1156,7 @@ def read_minibar_at(frame, buttons, s, map_names, streets=None):
     street, name, lines, last = read_title(frame, (bx - 470 * s, by - 4 * s, bx, by + bh + 4 * s), s, map_names,
                                            streets, split=bar_parts)
     if not name:
-        MISSED["text"] = last
+        miss(last)
         return None, None, None, None
     return street, name, _text_box(lines, s, 0, 0, 0), True
 

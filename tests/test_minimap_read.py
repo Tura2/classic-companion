@@ -81,3 +81,11 @@ def test_a_map_only_look_moves_you_and_touches_nothing_else(game_reader):
     assert moved == [new]
     assert a.state["game"]["map"]["id"] == new
     assert set(a.state) == {"profile", "nav", "set_current", "game"}    # no store, no frame, nothing else
+
+
+@pytest.mark.parametrize("last, kept", [("I map", None), ("rntnl map", None), ("MINI MAP", None),
+                                        ("Free Market", "Free Market"), ("Line < Area", "Line < Area")])
+def test_the_mini_maps_own_title_is_no_missed_map(last, kept):
+    # dragged past the screen's left edge, its "MINI MAP" title is read where the name should be
+    reader.miss(last)
+    assert reader.MISSED["text"] == kept

@@ -56,3 +56,19 @@ def test_a_title_without_its_stage_names_no_stage(text):
 ])
 def test_numbered_maps_still_land_on_their_own_number(text, want):
     assert match_place(text, OTHERS, 86) == want
+
+
+# Reported by players on 2026-12-03/04: OCR breaks words of the Free Market's title in two.
+@pytest.mark.parametrize("text, want", [
+    ("Fl ee Mat ket <7>", "Free Market <7>"),
+    ("Fr Mar ket < 1 >", "Free Market <1>"),
+    ("Li ne 1 <Ar ea 3>", "Line 1 <Area 3>"),
+])
+def test_a_title_broken_into_pieces_still_reads(text, want):
+    assert match_place(text, OTHERS + ["Camp 1", "Free Market Entrance"], 86) == want
+
+
+@pytest.mark.parametrize("text", ["Fr ee Mar ket", "Free Market", "Fr ee Mar ket <5>", "Line < Area"])
+def test_a_lost_or_unknown_number_still_names_no_map(text):
+    # without its number (or with one no map has) the room can't be told: never the next map
+    assert match_place(text, OTHERS + ["Free Market Entrance"], 86) is None

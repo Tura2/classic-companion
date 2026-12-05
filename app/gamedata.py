@@ -233,6 +233,7 @@ def name_number(name):
 # ">". The stage is then told by the ordinal's ending, and the rest of the title is matched alone.
 STAGE_WORD = re.compile(r"<?\s*([a-z0-9|!]{1,5}(?:\s+[a-z]{2})?)\s*stag")
 STAGE_BASE_CUTOFF = 80
+SQUEEZED_CUTOFF = 80    # a title with its number, compared without spaces (see match_place)
 
 
 def stage_of(text):
@@ -272,6 +273,14 @@ def match_place(text, names, cutoff):
     for name, _, _ in process.extract(text, names, scorer=fuzz.ratio, score_cutoff=cutoff, limit=8):
         if name_number(name) == want:
             return name
+    if want and len(text) >= 8:
+        # OCR breaks a word in two at some sizes ("Fl ee Mat ket <6>", "Fr Mar ket < 1 >", reported
+        # 2026-12-03/04): compared without spaces, a little looser, the number still matching exactly
+        squeeze = "".join(text.split()).lower()
+        for name, _, _ in process.extract(squeeze, names, scorer=fuzz.ratio, score_cutoff=min(cutoff, SQUEEZED_CUTOFF),
+                                          limit=8, processor=lambda n: "".join(n.split()).lower()):
+            if name_number(name) == want:
+                return name
     read = stage_of(text)
     if not read or len(read[0]) < 3:
         return None
