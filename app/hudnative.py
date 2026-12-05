@@ -19,6 +19,7 @@ A read that doesn't fit exactly what the game draws (something over a digit, no 
 a guess.
 """
 import re
+import time
 
 import numpy as np
 from PIL import Image
@@ -35,6 +36,13 @@ INK = 0.9                                   # a digit fits when this share of it
 LIGHT = 150                                 # off a sprite's ink, a pixel this bright counts against it
 WIDE = 150                                  # the EXP text's width at most, in game pixels
 FORM = re.compile(r"(\d{1,3}(?:,\d{3})*) (\d{1,3}\.\d\d)%")
+# A window taller than the screen hangs its bottom off it, and the HUD with it (a player's 1920 x 1080
+# window on a 1920 x 1080 screen, reported 2026-12-04: EXP and level 11 px lower than the frame's
+# bottom says). Read where they're found from the bottom, those are tried this many px further down.
+MAX_CUT = 24
+RESCAN = 30.0       # a look for it that found nothing is made again at the same size after this many s
+_cut = {}           # frame size -> how far the HUD was last found past its bottom
+_missed = {}        # frame size -> when a look for it last found nothing
 
 _sprites = {}
 
@@ -67,19 +75,54 @@ def _views(frame):
         yield native.View(view.frame, (0.0, fw, 0.0, fh, fw, fh))
 
 
-def read_level(frame):
-    """The HUD's level, or None. frame: a game frame or its View."""
-    return next((n for n in map(_level, _views(frame)) if n is not None), None)
+def read_level(frame, cut_off=False):
+    """The HUD's level, or None. frame: a game frame or its View. cut_off: the HUD is known to be
+    there (its text read), so it may hang off the frame's bottom (see MAX_CUT)."""
+    return _read(frame, _level, cut_off)
 
 
-def read_exp(frame):
-    """The HUD's EXP as {"exp": int, "pct": float}, or None. frame: a game frame or its View."""
-    return next((e for e in map(_exp, _views(frame)) if e is not None), None)
+def read_exp(frame, cut_off=False):
+    """The HUD's EXP as {"exp": int, "pct": float}, or None. frame: a game frame or its View. cut_off:
+    as read_level's."""
+    return _read(frame, _exp, cut_off)
 
 
-def _level(view):
+def _read(frame, how, cut_off=False, now=None):
+    """how(view, cut) on each view, then (cut_off) with the HUD cut off at the bottom: first by as
+    much as it was last time at this size (each look would otherwise look again), then by every
+    amount, at most every RESCAN s. Only the HUD's EXP finds the amount: a level of three boxes fits
+    by chance more readily."""
+    for view in _views(frame):
+        got = how(view, 0)
+        if got is not None:
+            return got
+    if not cut_off:
+        return None
+    view = native.view_of(frame)
+    key = view.frame.size
+    if key in _cut:
+        got = how(view, _cut[key])
+        if got is not None:
+            return got
+        del _cut[key]
+    if how is not _exp:
+        return how(view, _cut[key]) if _read(view, _exp, True, now) is not None and _cut.get(key) else None
+    now = time.monotonic() if now is None else now
+    if now - _missed.get(key, -RESCAN) < RESCAN:
+        return None
+    for cut in range(1, MAX_CUT + 1):
+        got = how(view, cut)
+        if got is not None:
+            _cut[key] = cut
+            _missed.pop(key, None)
+            return got
+    _missed[key] = now
+    return None
+
+
+def _level(view, cut=0):
     nw, nh = view.size
-    x0, y0 = nw // 2 + LX, nh - LY
+    x0, y0 = nw // 2 + LX, nh + cut - LY
     a, (ox, oy) = view.rgb((x0 - 2, y0 - 2, x0 + LSTEP * LMOST + 2, y0 + 15))
     digits = ""
     for i in range(LMOST):
@@ -102,7 +145,7 @@ def _fits(row, pic, op):
     """How well the sprite fits the row at each x: the share of its ink that fits, less the share of
     the rest that is light (a digit that only covers another's ink isn't that one)."""
     h, w = op.shape
-    if row.shape[1] < w:
+    if row.shape[0] < h or row.shape[1] < w:     # cut by the frame's edge
         return np.zeros(0)
     wins = np.lib.stride_tricks.sliding_window_view(row[:h], (h, w), axis=(0, 1))[0]     # (x, 3, h, w)
     wins = np.moveaxis(wins, 1, -1)                                                      # (x, h, w, 3)
@@ -111,9 +154,9 @@ def _fits(row, pic, op):
     return ink - light
 
 
-def _exp(view):
+def _exp(view, cut=0):
     nw, nh = view.size
-    x0, y0 = nw // 2 + EX, nh - EY
+    x0, y0 = nw // 2 + EX, nh + cut - EY
     a, (ox, oy) = view.rgb((x0 - 2, y0 - 2, min(nw, x0 + WIDE), y0 + 9))
     row = a[y0 - oy:]
     fits = {k: _fits(row, pic, op) for k, (pic, op) in _status_sprites().items()}

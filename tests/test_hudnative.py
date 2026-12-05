@@ -114,3 +114,29 @@ def test_the_full_read_gives_them_exact(game_reader):
     hud_seen = game_reader.read(frame)["hud"]
     assert (hud_seen["level"], hud_seen["level_exact"]) == (38, True)
     assert (hud_seen["exp"], hud_seen["exp_pct"]) == (41476, 17.25)
+
+
+def test_a_hud_hanging_off_the_frames_bottom_reads_once_its_text_was_seen():
+    # a window taller than the screen (reported 2026-12-04): the frame ends 11 px above the game's bottom
+    nat = hud(1366, 39, "113,982 [42.74%]", nh=779)[:768]
+    hudnative._cut.clear(), hudnative._missed.clear()
+    v = native.View(Image.fromarray(nat.astype(np.uint8)), (0.0, 1366, 0.0, 768, 1366, 768))
+    assert hudnative.read_exp(v) is None                    # no HUD text seen: not looked for lower
+    assert hudnative.read_level(v, True) == 39              # the level asks the EXP how far it's cut
+    assert hudnative.read_exp(v, True) == {"exp": 113982, "pct": 42.74}
+    assert hudnative._cut == {(1366, 768): 11}
+
+
+def test_a_hud_cut_through_its_text_reads_nothing_and_is_not_looked_for_every_look():
+    nat = hud(1366, 39, "113,982 [42.74%]", nh=790)[:768]  # cut through the EXP text itself: no error
+    hudnative._cut.clear(), hudnative._missed.clear()
+    v = native.View(Image.fromarray(nat.astype(np.uint8)), (0.0, 1366, 0.0, 768, 1366, 768))
+    assert hudnative._read(v, hudnative._exp, True, now=100.0) is None
+    calls = []
+    real = hudnative._exp
+    hudnative._exp = lambda view, cut=0: calls.append(cut) or real(view, cut)
+    try:
+        assert hudnative._read(v, hudnative._exp, True, now=110.0) is None
+        assert calls == [0]                                  # looked at the bottom only, not lower again
+    finally:
+        hudnative._exp = real

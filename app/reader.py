@@ -1705,7 +1705,8 @@ class Reader:
         glyphs = exp_g = None
         # the level and EXP on the game's own pixels by its own sprites: every resolution, nothing to
         # learn; the frame-scale readers below are the fallback where those don't read
-        nat_lv, nat_exp = hudnative.read_level(frame), hudnative.read_exp(frame)
+        cut_off = "hud" in wins         # its text read: the HUD may hang off the frame's bottom
+        nat_lv, nat_exp = hudnative.read_level(frame, cut_off), hudnative.read_exp(frame, cut_off)
         if "hud" in wins:
             seen["hud"] = read_hud(frame, wins["hud"], s, self.job_names)
             glyphs = self.last_glyphs = level_glyphs(frame, wins["hud"])

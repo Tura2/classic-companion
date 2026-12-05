@@ -201,6 +201,16 @@ def test_a_slot_looking_the_same_is_not_matched_again(tmp_path):
     assert again[5] == "Orange Potion" and icons.work == done
 
 
+def test_a_slot_cut_by_the_frames_edge_is_none_not_an_error(tmp_path):
+    # the window past the screen's edge (reported 2026-12-04): a slot narrower than its place
+    icons = icon_files(tmp_path)
+    icons.load()
+    win = np.zeros((quickslots.CH + 2, quickslots.CW + 2, 3))
+    icons.name(win, 3)
+    for cut in (win[:, :25], win[:21]):
+        assert icons.name(cut, 3) is None
+
+
 # ---- counting potions drunk
 
 ORANGE, BLUE = ICONS[2000001][1], ICONS[2000003][1]
