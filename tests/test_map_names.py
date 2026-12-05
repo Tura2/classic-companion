@@ -72,3 +72,13 @@ def test_a_title_broken_into_pieces_still_reads(text, want):
 def test_a_lost_or_unknown_number_still_names_no_map(text):
     # without its number (or with one no map has) the room can't be told: never the next map
     assert match_place(text, OTHERS + ["Free Market Entrance"], 86) is None
+
+
+def test_a_title_without_its_digits_names_its_family():
+    from gamedata import number_family
+    names = OTHERS + ["Free Market Entrance", "Line 2 <Area 1>"]
+    assert number_family("Fr ee Mar ket", names) == {"1": ["Free Market <1>"], "7": ["Free Market <7>"],
+                                                     "17": ["Free Market <17>"]}
+    assert number_family("Line < Area", names)["1"] == ["Line 1 <Area 1>", "Line 2 <Area 1>"]
+    assert number_family("Free Market <7>", names) == {}       # read whole: match_place's
+    assert number_family("Free Market Entrance", names) == {}

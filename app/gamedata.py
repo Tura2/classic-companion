@@ -294,6 +294,33 @@ def match_place(text, names, cutoff):
     return best[1] if best else None
 
 
+# Windows OCR drops the lone digits of a mini map title ("Free Market <5>" reads "Fr ee Mar ket",
+# "Line 1 <Area 1>" reads "Line < Area"; reported 2026-12-01..04). Such a title is told by its letters
+# alone; its number is then read again on its own (reader.read_title) and must name one of them.
+TRAILING_DIGITS = re.compile(r"(\d+)\s*[>)\]}]?\s*$")
+FAMILY_CUTOFF = 80   # no map name without a number comes this close to a numbered one
+
+
+def _letters(name):
+    return re.sub(r"[^a-z]", "", name.lower())
+
+
+def number_family(text, names):
+    """{last number: [maps]} of the maps a title read without its digits may be: those ending in a
+    number whose letters are the title's. Empty if the title has a digit (it was read whole) or names
+    no such map."""
+    from rapidfuzz import fuzz
+    text = text or ""
+    if re.search(r"\d", text) or len(_letters(text)) < 4:
+        return {}
+    got = {}
+    for name in names:
+        m = TRAILING_DIGITS.search(name)
+        if m and fuzz.ratio(_letters(text), _letters(name)) >= FAMILY_CUTOFF:
+            got.setdefault(m.group(1), []).append(name)
+    return got
+
+
 class MapMove:
     """Where you are, from the mini map titles read one after another: a move counts once
     GameData.reads_to_move reads in a row name the new map. A read of the map you're on starts the

@@ -89,3 +89,38 @@ def test_the_mini_maps_own_title_is_no_missed_map(last, kept):
     # dragged past the screen's left edge, its "MINI MAP" title is read where the name should be
     reader.miss(last)
     assert reader.MISSED["text"] == kept
+
+
+FM = [f"Free Market <{n}>" for n in range(1, 21)] + ["Free Market Entrance", "Line 1 <Area 1>", "Line 2 <Area 1>"]
+
+
+def dropped_digits(monkeypatch, last, white, bright):
+    """The title's name row reads as `last` (its digits dropped) in every picture; read again on its
+    own, the number reads as `white` and `bright` in the two pictures."""
+    monkeypatch.setattr(reader, "read_box", lambda frame, box, s=1.0, pad=0, prep=None:
+                        [("Hidden Street", 10, 0, 120, 14), (last, 10, 20, 110, 14)])
+    said = iter([white, bright])
+    monkeypatch.setattr(reader, "_digits_after_word", lambda g, s, bg=235: next(said))
+    return Image.new("RGB", (300, 60), (150, 190, 220))
+
+
+def test_a_dropped_number_is_read_again_on_its_own(monkeypatch):
+    frame = dropped_digits(monkeypatch, "Fr ee Mar ket", "5", "5")
+    street, name, _, last = reader.read_title(frame, BOX, 1.0, FM)
+    assert (street, name, last) == ("Hidden Street", "Free Market <5>", "Fr ee Mar ket")
+
+
+def test_one_picture_reading_the_number_is_enough(monkeypatch):
+    frame = dropped_digits(monkeypatch, "Free Market", None, "12")
+    assert reader.read_title(frame, BOX, 1.0, FM)[1] == "Free Market <12>"
+
+
+@pytest.mark.parametrize("last, white, bright", [
+    ("Free Market", "5", "6"),       # the two pictures disagree
+    ("Free Market", None, None),     # no number read
+    ("Free Market", "55", "55"),     # no such room
+    ("Line < Area", "1", "1"),       # Line 1 or Line 2: both lost a digit
+])
+def test_a_number_that_names_no_one_map_reads_nothing(monkeypatch, last, white, bright):
+    frame = dropped_digits(monkeypatch, last, white, bright)
+    assert reader.read_title(frame, BOX, 1.0, FM)[1] is None
