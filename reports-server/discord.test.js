@@ -116,27 +116,43 @@ test("notice sends only its fixed sentences", () => {
   assert.equal(render("nope", {}, "123"), null);
 });
 
-test("grind renders the map, time, EXP/hr, levels, kills, party and top pickups", () => {
+test("grind renders a short card: time, party, EXP, level, kills, mesos, top pickups and the first one's picture", () => {
   const m = render("grind", { map: "Ant Tunnel I", minutes: 83, exp_gained: 150000, exp_hr: 108433, level_start: 40, level_end: 41,
-                              kills_total: 512, party: true, mesos: 21500, job: "Hunter",
-                              loot_top: [{ name: "Horny Mushroom Cap", count: 40 }, { name: "Mesos Bag", count: 3 }] }, "123");
-  assert.equal(m.embeds[0].title, "Ant Tunnel I");
-  const f = Object.fromEntries(m.embeds[0].fields.map(x => [x.name, x.value]));
-  assert.equal(f.Time, "1h 23m");
-  assert.equal(f["EXP/hr"], "108,433");
-  assert.equal(f["EXP gained"], "150,000");
-  assert.equal(f.Level, "40 → 41");
-  assert.equal(f.Kills, "512");
-  assert.equal(f.With, "Party");
-  assert.equal(f["Top pickups"], "Horny Mushroom Cap ×40\nMesos Bag ×3");
-  assert.equal(f.Mesos, "21,500");
+                              kills_total: 1048, party: true, mesos: 21500, job: "Hunter",
+                              loot_top: [{ name: "Horny Mushroom Cap", count: 1040, item_id: 4000015 }, { name: "Mesos Bag", count: 3 }] }, "123");
+  assert.equal(m.content, "<@123> reached **level 41** grinding Ant Tunnel I 🎉");
+  const e = m.embeds[0];
+  assert.equal(e.title, "🗺️ Ant Tunnel I");
+  assert.equal(e.description, [
+    "⏱️ **1h 23m** · 👥 Party",
+    "📈 **150,000** EXP · **108,433** /hr",
+    "🎉 Level **40 → 41**",
+    "⚔️ **1,048** kills · 💰 **21,500** mesos",
+  ].join("\n"));
+  assert.equal(e.color, 0x3ba55d);                                        // a level up stands out
+  assert.deepEqual(e.fields, [{ name: "🎒 Top pickups", value: "Horny Mushroom Cap ×1,040\nMesos Bag ×3" }]);
+  assert.equal(e.thumbnail.url, "https://raw.githubusercontent.com/ohmi69/osms_datamine_dashboard/main/data/current/images/items/04000015.png");
+  assert.equal(e.footer.text, "Hunter · Companion");
+  assert.ok(!Number.isNaN(Date.parse(e.timestamp)));                       // when it was posted
+
   const solo = render("grind", { map: "Ant Tunnel I", minutes: 10, exp_gained: 1, level_start: 40, level_end: 40, party: false, loot_top: [] }, "123");
-  const g = Object.fromEntries(solo.embeds[0].fields.map(x => [x.name, x.value]));
-  assert.equal(g.Time, "10m");
-  assert.equal(g.Level, "40");
-  assert.equal(g.With, "Solo");
-  assert.equal(g.Kills, undefined);
+  const g = solo.embeds[0];
+  assert.equal(solo.content, "<@123> grinded Ant Tunnel I for 10m");
+  assert.equal(g.description, "⏱️ **10m** · 👤 Solo\n📈 **1** EXP\n⭐ Level **40**");   // no kills, mesos or rate
+  assert.equal(g.color, 0xf0a030);
+  assert.equal(g.fields, undefined);
+  assert.equal(g.thumbnail, undefined);
+  assert.equal(g.footer.text, "Companion");
   assert.equal(render("grind", { minutes: 10 }, "123"), null);       // no map
+});
+
+test("grind takes no markup from the names it's given", () => {
+  const m = render("grind", { map: "**Ant** Tunnel <@1>", minutes: 10, exp_gained: 1, party: false,
+                              loot_top: [{ name: "[x](http://a.b) *Snail*", count: 2, item_id: "../../x" }] }, "123");
+  const e = m.embeds[0];
+  assert.equal(e.title, "🗺️ Ant Tunnel 1");
+  assert.equal(e.fields[0].value, "x(http:a.b) Snail ×2");
+  assert.equal(e.thumbnail, undefined);
 });
 
 test("drop renders the item, its price each and its picture", () => {

@@ -121,8 +121,9 @@ def sale_data(sales, median=lambda n: None, item_id=lambda n: None, total_today=
     return {"sales": out, "total_today": total_today}
 
 
-def grind_data(card):
-    """A finished grind session's post (Grind.on_final's card), or None under GRIND_SHARE_MIN."""
+def grind_data(card, item_id=lambda n: None):
+    """A finished grind session's post (Grind.on_final's card), or None under GRIND_SHARE_MIN.
+    item_id(name): an item's ID, for the top pickup's picture."""
     active = card.get("active_s") or 0
     name = card.get("pq") or card.get("map")
     if active < GRIND_SHARE_MIN or not name:
@@ -132,7 +133,7 @@ def grind_data(card):
     mesos = data.get("mesos_picked") or data.get("mesos_change")
     d = {"map": name, "minutes": round(active / 60, 1), "exp_gained": card.get("exp_gained") or 0,
          "level_start": card.get("level_start"), "level_end": card.get("level_end"),
-         "party": bool(data.get("party")), "loot_top": [{"name": x["name"], "count": x.get("count") or 1} for x in loot]}
+         "party": bool(data.get("party")), "loot_top": [{"name": x["name"], "count": x.get("count") or 1, "item_id": item_id(x["name"])} for x in loot]}
     if card.get("exp_hr"):
         d["exp_hr"] = round(card["exp_hr"])
     if data.get("kills_total"):
