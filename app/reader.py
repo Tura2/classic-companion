@@ -27,7 +27,7 @@ from anchors import Titles
 from hudexp import ExpDigits, exp_glyphs
 import hudnative
 import native
-from gamedata import fix_numeral, match_place
+from gamedata import fix_numeral, match_place, number_family
 
 DIGITS_FILE = CACHE_DIR / "hud_digits.json"   # level digit shapes learned from CHARACTER STAT
 JOB_ALIASES = {"Bowman": "Archer", "Thief": "Rogue"}   # Nexon's 1st-job names -> the game data's
@@ -138,18 +138,25 @@ def read_small_number(frame, box, s=1.0):
     if r - l < 4 or b - t < 4:        # off the frame (a window dragged past its edge), or nearly
         return None
     crop = frame.crop((l, t, r, b))
-    g = ImageOps.grayscale(crop)
+    got = _digits_after_word(ImageOps.grayscale(crop), s)
+    if got is not None:
+        return int(got)
+    return 0 if _looks_like_zero(crop) else None
+
+
+def _digits_after_word(g, s, bg=235):
+    """The first run of digits OCR reads in a gray picture of a few digits, or None. A word in front
+    makes the OCR treat a lone digit as text it should read."""
     g = g.resize((round(g.width * 3 / s), round(g.height * 3 / s)), Image.LANCZOS)
-    # a word in front makes the OCR treat a lone digit as text it should read
     font = ImageFont.truetype("C:/Windows/Fonts/segoeui.ttf", max(10, int(g.height * 0.55)))
-    canvas = Image.new("L", (g.width + g.height * 4, g.height), 235)
+    canvas = Image.new("L", (g.width + g.height * 4, g.height), bg)
     ImageDraw.Draw(canvas).text((6, int(g.height * 0.12)), "Level", font=font, fill=20)
     canvas.paste(g, (g.height * 4 - 6, 0))
     for text, *_ in ocr(canvas.convert("RGB")):
         m = re.search(r"(\d+)", text)
         if m:
-            return int(m.group(1))
-    return 0 if _looks_like_zero(crop) else None
+            return m.group(1)
+    return None
 
 
 # ---------------------------------------------------------------- finding windows
@@ -1008,6 +1015,12 @@ def title_lines(lines):
     every piece on the last row, left to right; the street is the row above it."""
     if not lines:
         return None, None
+    text = [" ".join(p[0] for p in row) for row in title_rows(lines)]
+    return (text[-2] if len(text) > 1 else None), text[-1]
+
+
+def title_rows(lines):
+    """OCR lines grouped into rows, top to bottom, each row's pieces left to right."""
     rows = []
     for ln in sorted(lines, key=lambda ln: ln[2] + ln[4] / 2):
         mid = ln[2] + ln[4] / 2
@@ -1015,8 +1028,7 @@ def title_lines(lines):
             rows[-1][1].append(ln)
         else:
             rows.append((mid, [ln]))
-    text = [" ".join(p[0] for p in sorted(row, key=lambda p: p[1])) for _, row in rows]
-    return (text[-2] if len(text) > 1 else None), text[-1]
+    return [sorted(row, key=lambda p: p[1]) for _, row in rows]
 
 
 def read_minimap(lines, frame, s, map_names, streets=None):
@@ -1059,6 +1071,14 @@ def _text_box(lines, s, left=24, right=40, below=5):
 
 
 MISSED = {"text": None}   # the last mini map title read close up that named no map (for the log)
+# the window's own "MINI MAP" title, read where the map's name should be when the window is dragged
+# past the screen's left edge ("I map", "rntnl map", reported 2026-12-04): no map's name ends in "map"
+OWN_TITLE = re.compile(r"^.{0,8}\b(?:map|rnap)\W*$", re.I)
+
+
+def miss(last):
+    """Keep a title that named no map for the log, unless it's the mini map's own title."""
+    MISSED["text"] = None if last and OWN_TITLE.match(last.strip()) else last
 
 
 def known_street(text, streets):
@@ -1099,13 +1119,14 @@ def read_title(frame, box, s, map_names, streets=None, split=title_lines):
 
     from rapidfuzz import fuzz
     got, last_text, streets_read = {}, None, Counter()
+    last_lines = last_street = None
     for prep in TITLE_PREPS:
         lines = read_box(frame, box, s, prep=prep)
         street, last = split(lines)
         if street:
             streets_read[street] += 1
         if last and last_text is None:
-            last_text = last
+            last_text, last_lines, last_street = last, lines, street
         name = title_map(street, last, map_names, streets) if last else None
         if not name:
             continue
@@ -1116,12 +1137,41 @@ def read_title(frame, box, s, map_names, streets=None, split=title_lines):
         if votes[0] >= 2:
             break
     if not got:
+        if split is title_lines and last_text:
+            name = dropped_number(frame, box, s, last_lines, last_text, map_names)
+            name = name and title_map(last_street, name, map_names, streets)
+            if name:
+                return last_street, name, last_lines, last_text
         return None, None, None, last_text
     name, (_, _, street, lines, last) = max(got.items(), key=lambda kv: (kv[1][0], kv[1][1]))
     # the street as most pictures read it: the one that made out the map's name can garble it
     if streets_read and streets_read.most_common(1)[0][1] > streets_read[street]:
         street = streets_read.most_common(1)[0][0]
     return street, name, lines, last
+
+
+def dropped_number(frame, box, s, lines, last, map_names):
+    """The map a mini map title read without its digits names ("Fr ee Mar ket" for "Free Market <5>"),
+    or None: its last number read again on its own, right of the text OCR made out, in two pictures
+    (white text kept; the brightest channel, inverted). It must be read the same way by both pictures
+    that read it, and name one map of those the title's letters can be."""
+    family = number_family(last, map_names)
+    if not family or not lines or frame is None:
+        return None
+    row = title_rows(lines)[-1]
+    right = max(p[1] + p[3] for p in row)
+    top, bottom = min(p[2] for p in row), max(p[2] + p[4] for p in row)
+    l, t, r, b = (int(v) for v in (right - 2 * s, top - 3 * s, box[2], bottom + 3 * s))
+    l, t, r, b = max(0, l), max(0, t), min(frame.width, r), min(frame.height, b)
+    if r - l < 6 * s or b - t < 6:
+        return None
+    crop = frame.crop((l, t, r, b))
+    reads = {_digits_after_word(ink(crop, "white"), s, bg=255),
+             _digits_after_word(ImageOps.invert(ink(crop, "bright")), s)} - {None}
+    if len(reads) != 1:
+        return None
+    maps = family.get(reads.pop().lstrip("0") or "0", [])
+    return maps[0] if len(maps) == 1 else None
 
 
 def read_minimap_at(frame, title, s, map_names, buttons=None, streets=()):
@@ -1133,7 +1183,7 @@ def read_minimap_at(frame, title, s, map_names, buttons=None, streets=()):
     right = buttons[1] + buttons[3] + 8 * s if buttons and abs(buttons[2] - y) < 20 * s else x + 340 * s
     street, name, lines, last = read_title(frame, (x + 60 * s, y + 24 * s, right, y + 82 * s), s, map_names, streets)
     if not name:
-        MISSED["text"] = last
+        miss(last)
         return None, None, None, None
     return street, name, _text_box(lines, s), False
 
@@ -1148,7 +1198,7 @@ def read_minibar_at(frame, buttons, s, map_names, streets=None):
     street, name, lines, last = read_title(frame, (bx - 470 * s, by - 4 * s, bx, by + bh + 4 * s), s, map_names,
                                            streets, split=bar_parts)
     if not name:
-        MISSED["text"] = last
+        miss(last)
         return None, None, None, None
     return street, name, _text_box(lines, s, 0, 0, 0), True
 
@@ -1655,7 +1705,8 @@ class Reader:
         glyphs = exp_g = None
         # the level and EXP on the game's own pixels by its own sprites: every resolution, nothing to
         # learn; the frame-scale readers below are the fallback where those don't read
-        nat_lv, nat_exp = hudnative.read_level(frame), hudnative.read_exp(frame)
+        cut_off = "hud" in wins         # its text read: the HUD may hang off the frame's bottom
+        nat_lv, nat_exp = hudnative.read_level(frame, cut_off), hudnative.read_exp(frame, cut_off)
         if "hud" in wins:
             seen["hud"] = read_hud(frame, wins["hud"], s, self.job_names)
             glyphs = self.last_glyphs = level_glyphs(frame, wins["hud"])

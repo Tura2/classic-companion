@@ -233,6 +233,7 @@ def name_number(name):
 # ">". The stage is then told by the ordinal's ending, and the rest of the title is matched alone.
 STAGE_WORD = re.compile(r"<?\s*([a-z0-9|!]{1,5}(?:\s+[a-z]{2})?)\s*stag")
 STAGE_BASE_CUTOFF = 80
+SQUEEZED_CUTOFF = 80    # a title with its number, compared without spaces (see match_place)
 
 
 def stage_of(text):
@@ -272,6 +273,14 @@ def match_place(text, names, cutoff):
     for name, _, _ in process.extract(text, names, scorer=fuzz.ratio, score_cutoff=cutoff, limit=8):
         if name_number(name) == want:
             return name
+    if want and len(text) >= 8:
+        # OCR breaks a word in two at some sizes ("Fl ee Mat ket <6>", "Fr Mar ket < 1 >", reported
+        # 2026-12-03/04): compared without spaces, a little looser, the number still matching exactly
+        squeeze = "".join(text.split()).lower()
+        for name, _, _ in process.extract(squeeze, names, scorer=fuzz.ratio, score_cutoff=min(cutoff, SQUEEZED_CUTOFF),
+                                          limit=8, processor=lambda n: "".join(n.split()).lower()):
+            if name_number(name) == want:
+                return name
     read = stage_of(text)
     if not read or len(read[0]) < 3:
         return None
@@ -283,6 +292,33 @@ def match_place(text, names, cutoff):
             if score >= STAGE_BASE_CUTOFF and (best is None or score > best[0]):
                 best = (score, name)
     return best[1] if best else None
+
+
+# Windows OCR drops the lone digits of a mini map title ("Free Market <5>" reads "Fr ee Mar ket",
+# "Line 1 <Area 1>" reads "Line < Area"; reported 2026-12-01..04). Such a title is told by its letters
+# alone; its number is then read again on its own (reader.read_title) and must name one of them.
+TRAILING_DIGITS = re.compile(r"(\d+)\s*[>)\]}]?\s*$")
+FAMILY_CUTOFF = 80   # no map name without a number comes this close to a numbered one
+
+
+def _letters(name):
+    return re.sub(r"[^a-z]", "", name.lower())
+
+
+def number_family(text, names):
+    """{last number: [maps]} of the maps a title read without its digits may be: those ending in a
+    number whose letters are the title's. Empty if the title has a digit (it was read whole) or names
+    no such map."""
+    from rapidfuzz import fuzz
+    text = text or ""
+    if re.search(r"\d", text) or len(_letters(text)) < 4:
+        return {}
+    got = {}
+    for name in names:
+        m = TRAILING_DIGITS.search(name)
+        if m and fuzz.ratio(_letters(text), _letters(name)) >= FAMILY_CUTOFF:
+            got.setdefault(m.group(1), []).append(name)
+    return got
 
 
 class MapMove:

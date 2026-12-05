@@ -121,18 +121,30 @@ def sale_data(sales, median=lambda n: None, item_id=lambda n: None, total_today=
     return {"sales": out, "total_today": total_today}
 
 
-def grind_data(card):
-    """A finished grind session's post (Grind.on_final's card), or None under GRIND_SHARE_MIN."""
+def grind_data(card, item_id=lambda n: None, price=lambda n: None):
+    """A finished grind session's post (Grind.on_final's card), or None under GRIND_SHARE_MIN.
+    item_id(name): an item's ID, for the best pickup's picture. price(name): its market median, so
+    the pickups worth the most each come first (those with no price after, the most picked up first)."""
     active = card.get("active_s") or 0
     name = card.get("pq") or card.get("map")
     if active < GRIND_SHARE_MIN or not name:
         return None
     data = card.get("data") or {}
-    loot = sorted(data.get("loot") or [], key=lambda x: -(x.get("count") or 0))[:3]
+    loot = []
+    for x in data.get("loot") or []:
+        p = price(x["name"])
+        loot.append((round(p) if p and p > 0 else None, x))
+    loot = sorted(loot, key=lambda t: (t[0] is None, -(t[0] or 0), -(t[1].get("count") or 0)))[:3]
+    top = []
+    for p, x in loot:
+        t = {"name": x["name"], "count": x.get("count") or 1, "item_id": item_id(x["name"])}
+        if p:
+            t["price"] = p
+        top.append(t)
     mesos = data.get("mesos_picked") or data.get("mesos_change")
     d = {"map": name, "minutes": round(active / 60, 1), "exp_gained": card.get("exp_gained") or 0,
          "level_start": card.get("level_start"), "level_end": card.get("level_end"),
-         "party": bool(data.get("party")), "loot_top": [{"name": x["name"], "count": x.get("count") or 1} for x in loot]}
+         "party": bool(data.get("party")), "loot_top": top}
     if card.get("exp_hr"):
         d["exp_hr"] = round(card["exp_hr"])
     if data.get("kills_total"):

@@ -159,6 +159,11 @@ class Icons:
         last time (above its count, which changes) keeps what it was named then."""
         if not self.ready or not len(self.names):
             return None
+        if win.shape[0] < CH + 2 or win.shape[1] < CW + 2:
+            # cut by the frame's edge (a window past the screen's edge, reported 2026-12-04): not
+            # named, and not compared with how the slot looked whole
+            self.last.pop(slot, None)
+            return None
         top = win[:21]
         if slot in self.last and np.abs(self.last[slot][0] - top).mean() < SAME:
             return self.last[slot][1]

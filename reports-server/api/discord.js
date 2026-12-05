@@ -102,26 +102,38 @@ function notice(data, id) {
   return Object.prototype.hasOwnProperty.call(NOTICES, data.what) ? base(id, data, NOTICES[data.what]) : null;
 }
 
-function grind(data, id) {
+const GRIND_COLOR = 0xf0a030, LEVEL_UP_COLOR = 0x3ba55d;
+
+// a short card that reads the same on a phone (where Discord stacks every field) as on a PC: the
+// numbers in a few lines of description, the top pickups under them, the first one's picture
+function grind(data, id, now = Date.now) {
   const map = name(data.map), minutes = num(data.minutes), gained = num(data.exp_gained), a = num(data.level_start);
   if (!map || minutes == null || gained == null) return null;
   const h = Math.floor(minutes / 60), m = Math.round(minutes % 60);
   const time = h ? `${h}h ${m}m` : `${m}m`;
-  const b = num(data.level_end);
-  const fields = [{ name: "Time", value: time, inline: true }];
-  if (num(data.exp_hr)) fields.push({ name: "EXP/hr", value: fmt(data.exp_hr), inline: true });
-  fields.push({ name: "EXP gained", value: fmt(gained), inline: true });
-  if (a != null) fields.push({ name: "Level", value: b != null && b !== a ? `${a} → ${b}` : `${a}`, inline: true });
-  if (num(data.kills_total)) fields.push({ name: "Kills", value: fmt(data.kills_total), inline: true });
-  fields.push({ name: "With", value: data.party === true ? "Party" : "Solo", inline: true });
-  const loot = (Array.isArray(data.loot_top) ? data.loot_top.slice(0, 3) : [])
-    .filter(x => x && name(x.name)).map(x => `${name(x.name)} ×${count(x.count)}`);
-  if (loot.length) fields.push({ name: "Top pickups", value: loot.join("\n"), inline: false });
-  if (num(data.mesos)) fields.push({ name: "Mesos", value: fmt(data.mesos), inline: true });
+  const b = num(data.level_end), up = a != null && b != null && b > a;
+  const hr = num(data.exp_hr), kills = num(data.kills_total), mesos = num(data.mesos);
+  const lines = [`⏱️ **${time}** · ${data.party === true ? "👥 Party" : "👤 Solo"}`];
+  lines.push(`📈 **${fmt(gained)}** EXP${hr ? ` · **${fmt(hr)}** /hr` : ""}`);
+  if (a != null) lines.push(up ? `🎉 Level **${a} → ${b}**` : `⭐ Level **${a}**`);
+  const more = [];
+  if (kills) more.push(`⚔️ **${fmt(kills)}** kills`);
+  if (mesos) more.push(`💰 **${fmt(mesos)}** mesos`);
+  if (more.length) lines.push(more.join(" · "));
+  const top = (Array.isArray(data.loot_top) ? data.loot_top.slice(0, 3) : []).filter(x => x && name(x.name));
+  const e = { title: `🗺️ ${map}`, description: lines.join("\n"), color: up ? LEVEL_UP_COLOR : GRIND_COLOR };
+  if (top.length) {
+    // the app (1.4.10+) sends the pickups worth the most first, with their market median
+    const line = x => `${name(x.name)} ×${fmt(count(x.count))}${num(x.price) ? ` · ~${fmt(x.price)} each` : ""}`;
+    e.fields = [{ name: "🎒 Best pickups", value: top.map(line).join("\n") }];
+    const pic = img(top[0].item_id);
+    if (pic) e.thumbnail = { url: pic };
+  }
   const job = name(data.job);
-  const e = { title: map, fields };
-  if (job) e.footer = { text: job };
-  return base(id, data, `grinded ${map} for ${time}`, [e]);
+  e.footer = { text: job ? `${job} · Companion` : "Companion" };
+  e.timestamp = new Date(now()).toISOString();       // Discord shows it in each reader's own time
+  const content = up ? `reached **level ${b}** grinding ${map} 🎉` : `grinded ${map} for ${time}`;
+  return base(id, data, content, [e]);
 }
 
 function drop(data, id) {
