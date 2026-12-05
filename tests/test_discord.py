@@ -178,6 +178,12 @@ def test_grind_data_needs_ten_minutes():
                              {"name": "Mesos Bag", "count": 5, "item_id": None}, {"name": "Snail Shell", "count": 3, "item_id": None}]
     ids = {"Horny Mushroom Cap": 4000015}
     assert dl.grind_data(card(600.0), ids.get)["loot_top"][0]["item_id"] == 4000015    # for its picture
+    # with market prices, the pickups worth the most each come first, those with no price last
+    prices = {"Snail Shell": 900.4, "Horny Mushroom Cap": 300, "Mesos Bag": 0}
+    assert dl.grind_data(card(600.0), ids.get, prices.get)["loot_top"] == [
+        {"name": "Snail Shell", "count": 3, "item_id": None, "price": 900},
+        {"name": "Horny Mushroom Cap", "count": 40, "item_id": 4000015, "price": 300},
+        {"name": "Mesos Bag", "count": 5, "item_id": None}]
     pq = dl.grind_data(card(900.0, map="1st Accompaniment <2nd Stage>", pq="Kerning PQ", exp_hr=None))
     assert pq["map"] == "Kerning PQ" and "exp_hr" not in pq
 

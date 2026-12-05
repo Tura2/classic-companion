@@ -309,8 +309,10 @@ def share_pickup(app, g, name, count, now):
 
 def share_grind(app, card):
     """A grind session that ended (Grind.on_final) goes to Discord when it ran 10 minutes or more."""
-    ids = getattr(getattr(app, "data", None), "item_ids", None) or {}
-    share, d = _share(app), discord_link.grind_data(card, ids.get)
+    data = getattr(app, "data", None)
+    ids = getattr(data, "item_ids", None) or {}
+    items = getattr(getattr(data, "market", None), "items", None) or {}
+    share, d = _share(app), discord_link.grind_data(card, ids.get, lambda n: (items.get(n) or {}).get("p"))
     if share and d:
         share("grind", d, f"grind:{card['id']}:{int(card.get('start') or 0)}")
 

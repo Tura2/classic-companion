@@ -123,7 +123,9 @@ function grind(data, id, now = Date.now) {
   const top = (Array.isArray(data.loot_top) ? data.loot_top.slice(0, 3) : []).filter(x => x && name(x.name));
   const e = { title: `🗺️ ${map}`, description: lines.join("\n"), color: up ? LEVEL_UP_COLOR : GRIND_COLOR };
   if (top.length) {
-    e.fields = [{ name: "🎒 Top pickups", value: top.map(x => `${name(x.name)} ×${fmt(count(x.count))}`).join("\n") }];
+    // the app (1.4.10+) sends the pickups worth the most first, with their market median
+    const line = x => `${name(x.name)} ×${fmt(count(x.count))}${num(x.price) ? ` · ~${fmt(x.price)} each` : ""}`;
+    e.fields = [{ name: "🎒 Best pickups", value: top.map(line).join("\n") }];
     const pic = img(top[0].item_id);
     if (pic) e.thumbnail = { url: pic };
   }

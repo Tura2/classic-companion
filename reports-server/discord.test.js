@@ -119,7 +119,7 @@ test("notice sends only its fixed sentences", () => {
 test("grind renders a short card: time, party, EXP, level, kills, mesos, top pickups and the first one's picture", () => {
   const m = render("grind", { map: "Ant Tunnel I", minutes: 83, exp_gained: 150000, exp_hr: 108433, level_start: 40, level_end: 41,
                               kills_total: 1048, party: true, mesos: 21500, job: "Hunter",
-                              loot_top: [{ name: "Horny Mushroom Cap", count: 1040, item_id: 4000015 }, { name: "Mesos Bag", count: 3 }] }, "123");
+                              loot_top: [{ name: "Horny Mushroom Cap", count: 1040, item_id: 4000015, price: 1200 }, { name: "Mesos Bag", count: 3 }] }, "123");
   assert.equal(m.content, "<@123> reached **level 41** grinding Ant Tunnel I 🎉");
   const e = m.embeds[0];
   assert.equal(e.title, "🗺️ Ant Tunnel I");
@@ -130,7 +130,7 @@ test("grind renders a short card: time, party, EXP, level, kills, mesos, top pic
     "⚔️ **1,048** kills · 💰 **21,500** mesos",
   ].join("\n"));
   assert.equal(e.color, 0x3ba55d);                                        // a level up stands out
-  assert.deepEqual(e.fields, [{ name: "🎒 Top pickups", value: "Horny Mushroom Cap ×1,040\nMesos Bag ×3" }]);
+  assert.deepEqual(e.fields, [{ name: "🎒 Best pickups", value: "Horny Mushroom Cap ×1,040 · ~1,200 each\nMesos Bag ×3" }]);  // no price: none shown
   assert.equal(e.thumbnail.url, "https://raw.githubusercontent.com/ohmi69/osms_datamine_dashboard/main/data/current/images/items/04000015.png");
   assert.equal(e.footer.text, "Hunter · Companion");
   assert.ok(!Number.isNaN(Date.parse(e.timestamp)));                       // when it was posted
