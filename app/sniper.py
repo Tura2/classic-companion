@@ -33,7 +33,7 @@ import overlay_art as art
 import reader
 from trust import Gate
 from shopwatch import ShopWatch
-from grind import PQS, Grind, pq_of, pq_of_read
+from grind import Grind, pq_of, pq_of_read, pq_place
 import notices as notice_lines
 import party as party_split
 import native
@@ -241,7 +241,7 @@ def handle_grind(app, seen, prof):
         name = (app.data.maps.get(mid) or {}).get("name") if mid else None
         pq = getattr(app, "grind_pq", None)
         if pq and pq_of(name) != pq:
-            mid, name = -1, dict(PQS)[pq]       # the PQ by its prefix: no stage known
+            mid, name = -1, pq_place(pq)       # the PQ by its prefix or name: no stage known
         g.who = {"name": prof.get("name"), "job": prof.get("job")}
         gain = g.update(hud["exp"], hud.get("exp_pct"), prof.get("level"), mid, name, now)
         if gain and gain > 0 and not getattr(g, "last_lump", False):

@@ -6,7 +6,10 @@ import grind
 import sniper
 
 KC = 103000000
-MAPS = {KC: {"name": "Kerning City"}, 80000100: {"name": "1st Accompaniment <2nd Stage>"}}
+FT = 10006003           # The Faded Threshold, where Moss Firefly sends you into The Road Home
+MAPS = {KC: {"name": "Kerning City"}, 80000100: {"name": "1st Accompaniment <2nd Stage>"},
+        FT: {"name": "The Faded Threshold"}, 80004100: {"name": "Deep Burrow"},
+        80004500: {"name": "The Abandoned House"}, 80004600: {"name": "Zelya\u2019s Home"}}
 
 
 def app(tmp_path):
@@ -85,3 +88,22 @@ def test_a_finished_grind_card_is_shared_once_by_its_key(tmp_path):
     sniper.share_grind(a, card)
     sniper.share_grind(a, dict(card, active_s=100.0))     # too short: nothing
     assert [(k, d["map"], key) for k, d, key in shared] == [("grind", "Ant Tunnel I", "grind:7:1000")]
+
+
+def test_a_road_home_run_is_one_row_over_its_stages(tmp_path):
+    a, prof = app(tmp_path), {"current_map": FT, "level": 45}
+    read(a, prof, 50000, "The Faded Threshold")
+    assert a.grind.pq is None
+    for mid, exp in ((80004100, 50400), (80004500, 51000), (80004600, 51200)):
+        prof["current_map"] = mid
+        read(a, prof, exp, MAPS[mid]["name"])
+        assert a.grind.pq == "The Road Home PQ"
+    read(a, prof, 51300, missed="The Abandoncd Housc")   # a stage read too badly to name: still the run
+    assert a.grind.pq == "The Road Home PQ"
+    prof["current_map"] = FT                               # out again
+    read(a, prof, 51300, "The Faded Threshold")
+    assert a.grind.pq is None
+    a.grind.flush()
+    rows = a.grind.history(10)
+    assert [r["pq"] for r in rows] == ["The Road Home PQ"]
+    assert rows[0]["exp_gained"] == 1300

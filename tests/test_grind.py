@@ -305,6 +305,36 @@ def test_pq_of_read_leaves_other_titles(text):
     assert grind.pq_of_read(text) is None
 
 
+@pytest.mark.parametrize("name", ["Down and Down", "Deep Burrow", "Crossroads of Corruption", "The Tricolor Halls",
+                                  "The Dimlit Path", "The Abandoned House", "Zelya\u2019s Home", "Zelya's Home",
+                                  "Road\u2019s End", "The Hidden Hollow", "deep burrow"])
+def test_pq_of_names_the_road_home_by_its_maps(name):
+    assert grind.pq_of(name) == "The Road Home PQ"
+
+
+@pytest.mark.parametrize("name", ["The Faded Threshold", "Forgotten Hollow", "Rotten House", "Deep Burrow II"])
+def test_pq_of_leaves_maps_near_the_road_home(name):
+    assert grind.pq_of(name) is None
+
+
+def test_pq_of_knows_each_pq_by_its_own_name():
+    """The tracker's map when the stage is unknown is the PQ's name: it must still be that PQ."""
+    for pq, _ in grind.PQS:
+        assert grind.pq_of(grind.pq_place(pq)) == pq
+
+
+@pytest.mark.parametrize("text", ["Deep Burr0w", "The Tricolor Ha1ls", "Zelya's Hom", "The Abandoncd House",
+                                  "Crossroads of Corruptlon"])
+def test_pq_of_read_knows_the_road_home_from_a_poor_read(text):
+    assert grind.pq_of_read(text) == "The Road Home PQ"
+
+
+@pytest.mark.parametrize("text", ["Forgotten Hollow", "Rotten House", "The Faded Threshold", "Another Path",
+                                  "Henesys Town Hall", "Deep"])
+def test_pq_of_read_leaves_titles_near_the_road_home(text):
+    assert grind.pq_of_read(text) is None
+
+
 def test_a_kpq_run_is_one_row_with_its_whole_time(tmp_path):
     g = tracker(tmp_path)
     t, _ = kpq_run(g, 0.0, 50000)
