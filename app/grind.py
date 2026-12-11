@@ -19,15 +19,36 @@ import math
 import sqlite3
 import time
 
-# Party quests: every map whose name starts with the prefix belongs to it (stages, bonus, exit).
-PQS = (("Kerning PQ", "1st Accompaniment"),)
+# Party quests and their maps (stages, bonus, exit). Kerning PQ's all start with one prefix; The
+# Road Home's (Dec 9, 2026) have names of their own: the datamine's maps 80004000-80004800, none of
+# them another map's name or close to one (the nearest, "Forgotten Hollow", scores 61).
+PQS = (("Kerning PQ", {"prefix": "1st Accompaniment"}),
+       ("The Road Home PQ", {"maps": ("Down and Down", "Deep Burrow", "Crossroads of Corruption",
+                                      "The Tricolor Halls", "The Dimlit Path", "The Abandoned House",
+                                      "Zelya's Home", "Road's End", "The Hidden Hollow")}))
+
+
+def _plain(name):
+    """A map name to compare: lower case, the datamine's curly apostrophe ("Zelya\u2019s") made straight."""
+    return name.strip().lower().replace("\u2019", "'")
+
+
+def pq_place(pq):
+    """The map name the tracker keeps for a run whose stage is unknown: the prefix, or the PQ's name."""
+    return dict(PQS)[pq].get("prefix") or pq
 
 
 def pq_of(map_name):
     """The party quest this map belongs to, or None."""
     if not map_name:
         return None
-    return next((pq for pq, prefix in PQS if map_name.lower().startswith(prefix.lower())), None)
+    low = _plain(map_name)
+    for pq, maps in PQS:
+        if "prefix" in maps and low.startswith(maps["prefix"].lower()):
+            return pq
+        if low == pq.lower() or low in (_plain(m) for m in maps.get("maps", ())):
+            return pq
+    return None
 
 
 PQ_READ_CUTOFF = 85
@@ -35,14 +56,18 @@ PQ_READ_CUTOFF = 85
 
 def pq_of_read(text):
     """The party quest a mini map title belongs to, from a read too poor to name the map
-    ("1st Accornpanijnent", the stage cut off): its start is close to the PQ's prefix."""
+    ("1st Accornpanijnent", the stage cut off; "Deep Burr0w"): its start is close to the PQ's
+    prefix, or the whole read is close to one of its maps."""
     if not text or len(text) < 6:
         return None
     from rapidfuzz import fuzz
-    low = text.lower().replace("rn", "m").replace("jn", "m")     # OCR reads an "m" as "rn" or "jn"
-    for pq, prefix in PQS:
-        p = prefix.lower()
-        if max(fuzz.ratio(p, low[:len(p) + d]) for d in (-1, 0, 1, 2)) >= PQ_READ_CUTOFF:
+    low = _plain(text).replace("rn", "m").replace("jn", "m")     # OCR reads an "m" as "rn" or "jn"
+    for pq, maps in PQS:
+        if "prefix" in maps:
+            p = maps["prefix"].lower()
+            if max(fuzz.ratio(p, low[:len(p) + d]) for d in (-1, 0, 1, 2)) >= PQ_READ_CUTOFF:
+                return pq
+        elif any(fuzz.ratio(_plain(m), low) >= PQ_READ_CUTOFF for m in maps["maps"]):
             return pq
     return None
 

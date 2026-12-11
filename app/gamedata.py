@@ -29,6 +29,9 @@ MAP_CACHE = CACHE / "maps"   # map pictures, shrunk to MAP_MAX and kept, so a ro
 MAP_MAX = 4096               # longest side: the originals run to 7000 px and 1.7 MB each
 
 OSMS = "https://raw.githubusercontent.com/ohmi69/osms_datamine_dashboard/main/data/"
+# Its monster pictures (images/monsters) and map pictures (maps) left GitHub on 2026-12-09 for its own
+# asset server; the old links answer 404. Item, NPC, skill and map-mark pictures (current/images) stayed.
+OSMS_ASSETS = "https://assets.osmsdataexplorer.com/data/"
 # Quest steps (who to talk to where, who takes it back) and monster drops: Classic Maple Wiki
 # contributors (classicmaple.wiki), much of it from MapleClassic Wiki (mapleclassic.wiki), under
 # CC BY-NC-SA 4.0. Reformatted here; credited with links wherever it's shown.
@@ -773,7 +776,7 @@ class GameData:
                 continue   # party quest, job test and jump quest copies, and bosses: not grind spots
             need_acc = acc_needed(m.get("eva") or 0, lv - level)
             mob = {"name": m["name"], "level": lv, "hp": hp, "exp": exp, "need_acc": need_acc,
-                   "img": f"{OSMS}images/monsters/{m['thumbnail']}.png" if m.get("thumbnail") else None,
+                   "img": f"{OSMS_ASSETS}images/monsters/{m['thumbnail']}.png" if m.get("thumbnail") else None,
                    "undead": bool(m.get("undead")), "weak": [k for k, v in (m.get("elements") or {}).items() if v == "Weak"]}
             for mp in m["maps"]:
                 if (self.maps.get(mp["id"], {}).get("region") == "Maple Island") != on_island:
@@ -1032,7 +1035,7 @@ class GameData:
 
     def render_url(self, mid):
         h = self.renders.get(f"{mid:09d}")
-        return f"{OSMS}maps/{h}.webp" if h else None
+        return f"{OSMS_ASSETS}maps/{h}.webp" if h else None
 
     _map_locks, _map_guard = {}, threading.Lock()
 
@@ -1050,7 +1053,7 @@ class GameData:
             if not (path.exists() and meta.exists()):
                 import io
                 from PIL import Image
-                r = requests.get(f"{OSMS}maps/{h}.webp", timeout=60, headers=UA)
+                r = requests.get(f"{OSMS_ASSETS}maps/{h}.webp", timeout=60, headers=UA)
                 r.raise_for_status()
                 im = Image.open(io.BytesIO(r.content))
                 im.load()
@@ -1609,4 +1612,4 @@ class GameData:
         if not hasattr(self, "_mob_thumbs"):
             self._mob_thumbs = {m.get("id"): m.get("thumbnail") for m in self.monsters}
         t = self._mob_thumbs.get(mob_id)
-        return f"{OSMS}images/monsters/{t}.png" if t else None
+        return f"{OSMS_ASSETS}images/monsters/{t}.png" if t else None
